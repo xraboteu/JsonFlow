@@ -1,1 +1,1 @@
-{"compilerOptions":{"target":"ES2022","module":"ESNext","moduleResolution":"Bundler","strict":true,"declaration":true,"declarationMap":true,"sourceMap":true,"esModuleInterop":true,"skipLibCheck":true,"jsx":"react-jsx"}}
+{"compilerOptions":{"target":"ES2022","module":"ESNext","moduleResolution":"Bundler","strict":true,"declaration":true,"declarationMap":true,"sourceMap":true,"esModuleInterop":true,"skipLibCheck":true,"jsx":"react-jsx","baseUrl":".","paths":{"@jsonflow/core":["packages/core/src/index.ts"],"@jsonflow/react":["packages/react/src/index.tsx"]}}}
