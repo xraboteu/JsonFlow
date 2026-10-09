@@ -1,8 +1,9 @@
 import{readFile,writeFile}from"node:fs/promises";
 
-const version=process.argv[2]?.trim();
+const input=process.argv[2]?.trim();
+const version=input?.replace(/^v/,"");
 if(!version||!/^\d+\.\d+\.\d+$/.test(version)){
-  console.error("Expected a stable semantic version such as 0.1.2");
+  console.error("Expected a stable semantic version such as 0.1.2 or v0.1.2");
   process.exit(1);
 }
 
