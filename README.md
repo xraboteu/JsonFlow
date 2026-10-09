@@ -16,7 +16,7 @@
 ## Usage
 
 ```tsx
-import { JsonFlow, type Diagram } from "@jsonflow/react";
+import { JsonFlow, type Diagram } from "@jsonflowjs/react";
 const diagram: Diagram = { direction: "LR", nodes: [{id:"api",label:"API",type:"service"},{id:"db",label:"PostgreSQL",type:"database"}], edges:[{from:"api",to:"db",label:"EF Core"}] };
 export function Architecture(){ return <div style={{height:400}}><JsonFlow data={diagram}/></div>; }
 ```
@@ -27,14 +27,14 @@ export function Architecture(){ return <div style={{height:400}}><JsonFlow data=
 npm install
 npm test
 npm run build
-npm run dev -w @jsonflow/playground
+npm run dev -w @jsonflowjs/playground
 ```
 
 ## Packages
 
-- `@jsonflow/core`: model, validation and deterministic layout.
-- `@jsonflow/react`: React/SVG renderer.
-- `@jsonflow/playground`: live JSON demo.
+- `@jsonflowjs/core`: model, validation and deterministic layout.
+- `@jsonflowjs/react`: React/SVG renderer.
+- `@jsonflowjs/playground`: live JSON demo.
 
 ## Roadmap
 
