@@ -1,40 +1,110 @@
-name: Publish npm packages
+name: Release JsonFlow
 
 on:
-  push:
-    tags:
-      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version without v (for example 0.1.2)"
+        required: true
+        type: string
 
 permissions:
-  contents: read
+  contents: write
   id-token: write
 
+concurrency:
+  group: jsonflow-release
+  cancel-in-progress: false
+
 jobs:
-  publish:
+  release:
     runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ inputs.version }}
     steps:
+      - name: Ensure release runs from main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "Run this workflow from the main branch."
+          exit 1
+
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
       - uses: actions/setup-node@v5
         with:
           node-version: 22
           registry-url: https://registry.npmjs.org
+
       - name: Use npm with Trusted Publishing support
         run: npm install --global npm@11
+
       - name: Install dependencies
         run: npm install
-      - name: Validate release version
-        run: npm run release:check -- "$GITHUB_REF_NAME"
+
+      - name: Ensure release tag does not already exist
+        run: |
+          git fetch origin --tags
+          if git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; then
+            echo "Tag v$VERSION already exists."
+            exit 1
+          fi
+
+      - name: Prepare package versions
+        run: npm run release:prepare -- "$VERSION"
+
+      - name: Validate release versions
+        run: npm run release:check -- "v$VERSION"
+
       - name: Typecheck
         run: npm run typecheck
+
       - name: Test
         run: npm test
+
       - name: Build
         run: npm run build
+
       - name: Preview packages
         run: |
           npm pack -w @jsonflowjs/core --dry-run
           npm pack -w @jsonflowjs/react --dry-run
+
+      - name: Commit release version
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json packages/core/package.json packages/react/package.json
+          if git diff --cached --quiet; then
+            echo "Version files already prepared for v$VERSION."
+          else
+            git commit -m "chore(release): v$VERSION"
+            git push origin HEAD:main
+          fi
+
       - name: Publish core
-        run: npm publish -w @jsonflowjs/core --provenance
+        run: |
+          if npm view "@jsonflowjs/core@$VERSION" version --registry=https://registry.npmjs.org/ >/dev/null 2>&1; then
+            echo "@jsonflowjs/core@$VERSION already exists; skipping."
+          else
+            npm publish -w @jsonflowjs/core --provenance
+          fi
+
       - name: Publish React
-        run: npm publish -w @jsonflowjs/react --provenance
+        run: |
+          if npm view "@jsonflowjs/react@$VERSION" version --registry=https://registry.npmjs.org/ >/dev/null 2>&1; then
+            echo "@jsonflowjs/react@$VERSION already exists; skipping."
+          else
+            npm publish -w @jsonflowjs/react --provenance
+          fi
+
+      - name: Create and push tag
+        run: |
+          git tag -a "v$VERSION" -m "JsonFlow v$VERSION"
+          git push origin "v$VERSION"
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "v$VERSION" --verify-tag --generate-notes --title "JsonFlow v$VERSION"

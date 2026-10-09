@@ -45,6 +45,7 @@ Next: zoom/pan, selection and fitView; then advanced layout, subgraphs, export a
 MIT
 
 
+
 ## Release
 
 Published packages:
@@ -52,18 +53,25 @@ Published packages:
 - `@jsonflowjs/core`
 - `@jsonflowjs/react`
 
-Before the first automated release, configure npm Trusted Publishing on **both** package pages with:
+npm Trusted Publishing is configured for both packages with GitHub Actions and `.github/workflows/publish.yml`.
 
-- Provider: GitHub Actions
-- Organization/user: `xraboteu`
-- Repository: `JsonFlow`
-- Workflow: `publish.yml`
+To create a new release:
 
-For a new release, update both package versions and the `@jsonflowjs/core` dependency in `@jsonflowjs/react` to the same version, merge the change to `main`, then create and push the matching tag:
+1. Open **GitHub → Actions → Release JsonFlow**.
+2. Click **Run workflow**.
+3. Select the `main` branch.
+4. Enter the new version without the `v`, for example `0.1.2`.
+5. Run the workflow.
 
-```bash
-git tag v0.1.1
-git push origin v0.1.1
-```
+The workflow automatically:
 
-The publish workflow validates that the tag and package versions match, runs typecheck/tests/build, previews the npm tarballs, then publishes core followed by React using npm Trusted Publishing (OIDC).
+- updates the root, core and React package versions;
+- updates the React dependency on `@jsonflowjs/core`;
+- runs typecheck, tests and build;
+- previews the npm tarballs;
+- commits the release version to `main`;
+- publishes core then React through npm Trusted Publishing (OIDC);
+- creates and pushes the matching Git tag;
+- creates the GitHub Release with generated release notes.
+
+No manual `npm publish`, `git tag` or tag push is required.
