@@ -1,0 +1,40 @@
+name: Publish npm packages
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - name: Use npm with Trusted Publishing support
+        run: npm install --global npm@11
+      - name: Install dependencies
+        run: npm install
+      - name: Validate release version
+        run: npm run release:check -- "$GITHUB_REF_NAME"
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Test
+        run: npm test
+      - name: Build
+        run: npm run build
+      - name: Preview packages
+        run: |
+          npm pack -w @jsonflowjs/core --dry-run
+          npm pack -w @jsonflowjs/react --dry-run
+      - name: Publish core
+        run: npm publish -w @jsonflowjs/core --provenance
+      - name: Publish React
+        run: npm publish -w @jsonflowjs/react --provenance
