@@ -1,1 +1,1 @@
-{"extends":"../../tsconfig.base.json","compilerOptions":{"outDir":"dist","rootDir":"src","paths":{"@jsonflowjs/core":["packages/core/dist/index.d.ts"]}},"include":["src"]}
+{"extends":"../../tsconfig.base.json","compilerOptions":{"outDir":"dist","rootDir":"src","paths":{"@jsonflowjs/core":["packages/core/dist/index.d.ts"]}},"include":["src"],"exclude":["src/**/*.test.ts","src/**/*.test.tsx","src/**/*.spec.ts","src/**/*.spec.tsx"]}
