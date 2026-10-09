@@ -60,7 +60,7 @@ To create a new release:
 1. Open **GitHub → Actions → Release JsonFlow**.
 2. Click **Run workflow**.
 3. Select the `main` branch.
-4. Enter the new version without the `v`, for example `0.1.2`.
+4. Enter the new version, for example `0.1.2` or `v0.1.2`.
 5. Run the workflow.
 
 The workflow automatically:
@@ -70,7 +70,7 @@ The workflow automatically:
 - runs typecheck, tests and build;
 - previews the npm tarballs;
 - commits the release version to `main`;
-- publishes core then React through npm Trusted Publishing (OIDC);
+- publishes core then React through npm Trusted Publishing (OIDC); because the GitHub repository is private, npm provenance is explicitly disabled;
 - creates and pushes the matching Git tag;
 - creates the GitHub Release with generated release notes.
 
