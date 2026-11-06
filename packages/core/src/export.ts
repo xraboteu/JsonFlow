@@ -13,6 +13,7 @@ export function normalizeDiagram(diagram: Diagram): Diagram {
     if (n.width !== undefined) out.width = n.width;
     if (n.height !== undefined) out.height = n.height;
     if (n.group !== undefined) out.group = n.group;
+    if (n.lines !== undefined) out.lines = [...n.lines];
     if (n.style !== undefined) out.style = { ...n.style };
     if (n.ports !== undefined) {
       out.ports = n.ports.map((p) => ({

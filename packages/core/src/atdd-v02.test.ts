@@ -290,7 +290,7 @@ describe("ATDD: export JSON", () => {
   });
 });
 
-describe("legacy smoke", () => {
+describe("legacy smoke + lines (from main)", () => {
   it("lays out LR", () => {
     const r = layoutDiagram({
       direction: "LR",
@@ -309,5 +309,30 @@ describe("legacy smoke", () => {
     expect(() =>
       validateDiagram({ nodes: [{ id: "a", label: "A" }], edges: [{ from: "a", to: "x" }] }),
     ).toThrow(JsonFlowValidationError);
+  });
+
+  it("accepts optional lines and grows node height", () => {
+    const r = layoutDiagram({
+      nodes: [
+        {
+          id: "t",
+          label: "public.orders",
+          type: "database",
+          lines: ["id bigint PK", "customer_id FK"],
+        },
+      ],
+      edges: [],
+    });
+    expect(r.nodes[0].lines).toEqual(["id bigint PK", "customer_id FK"]);
+    expect(r.nodes[0].height).toBeGreaterThan(64);
+  });
+
+  it("rejects invalid lines", () => {
+    expect(() =>
+      validateDiagram({
+        nodes: [{ id: "a", label: "A", lines: [1 as unknown as string] }],
+        edges: [],
+      }),
+    ).toThrow(/lines must be an array of strings/);
   });
 });

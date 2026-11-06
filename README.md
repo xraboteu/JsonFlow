@@ -7,6 +7,7 @@
 - Custom React node renderers (`nodeRenderers`) with opaque `data`
 - Generic ports and port-anchored edges
 - Dynamic node sizing + measured sizes injection
+- Optional `lines` on nodes for multi-line secondary content
 - SCC-aware layout (cycles, self-loops, disconnected graphs)
 - Orthogonal edge routing
 - Zoom, pan, fit view, reset view
@@ -23,7 +24,12 @@ const diagram: Diagram = {
   direction: "LR",
   nodes: [
     { id: "api", label: "API", type: "service" },
-    { id: "db", label: "PostgreSQL", type: "database" },
+    {
+      id: "db",
+      label: "PostgreSQL",
+      type: "database",
+      lines: ["orders", "customers"],
+    },
   ],
   edges: [{ from: "api", to: "db", label: "EF Core" }],
 };

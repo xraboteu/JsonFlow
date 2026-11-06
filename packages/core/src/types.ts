@@ -32,6 +32,8 @@ export interface DiagramNode {
   width?: number;
   height?: number;
   group?: string;
+  /** Optional secondary text lines rendered under the label (generic content). */
+  lines?: string[];
   style?: Record<string, string | number>;
   ports?: DiagramPort[];
   /** Opaque application data — Core never interprets this. */

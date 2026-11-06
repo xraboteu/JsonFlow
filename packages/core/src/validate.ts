@@ -38,6 +38,11 @@ export function validateDiagram(input: unknown): asserts input is Diagram {
     if (n?.type !== undefined && typeof n.type !== "string") {
       issues.push(`nodes[${i}].type must be a string`);
     }
+    if (n?.lines !== undefined) {
+      if (!Array.isArray(n.lines) || n.lines.some((line) => typeof line !== "string")) {
+        issues.push(`nodes[${i}].lines must be an array of strings`);
+      }
+    }
     if (n?.ports !== undefined) {
       if (!Array.isArray(n.ports)) {
         issues.push(`nodes[${i}].ports must be an array`);

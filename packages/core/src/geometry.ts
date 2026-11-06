@@ -22,17 +22,28 @@ export function anyNodesOverlap(nodes: PositionedNode[], gap = 0): boolean {
   return false;
 }
 
-export function defaultNodeSize(type?: string): Size {
-  if (type === "circle") return { width: 72, height: 72 };
-  return { width: 150, height: 64 };
+export function defaultNodeSize(node: {
+  type?: string;
+  lines?: string[];
+}): Size {
+  if (node.type === "circle") return { width: 72, height: 72 };
+  const lineCount = node.lines?.length ?? 0;
+  const autoHeight = 64 + (lineCount > 0 ? 8 + lineCount * 16 : 0);
+  return { width: 150, height: autoHeight };
 }
 
 export function resolveNodeSize(
-  node: { width?: number; height?: number; type?: string; id: string },
+  node: {
+    width?: number;
+    height?: number;
+    type?: string;
+    id: string;
+    lines?: string[];
+  },
   measured?: Record<string, Size>,
 ): Size {
   const m = measured?.[node.id];
-  const fallback = defaultNodeSize(node.type);
+  const fallback = defaultNodeSize(node);
   return {
     width: m?.width ?? node.width ?? fallback.width,
     height: m?.height ?? node.height ?? fallback.height,
