@@ -8,6 +8,7 @@
 - Directions: `TB`, `LR`, `RL`, `BT`
 - Node types: default, service, database, queue, circle, group
 - Solid/dashed edges and labels
+- Optional `lines` on nodes for multi-line secondary content
 - Light/dark/custom themes
 - React SVG renderer and node click events
 - Live JSON playground
@@ -17,8 +18,26 @@
 
 ```tsx
 import { JsonFlow, type Diagram } from "@jsonflowjs/react";
-const diagram: Diagram = { direction: "LR", nodes: [{id:"api",label:"API",type:"service"},{id:"db",label:"PostgreSQL",type:"database"}], edges:[{from:"api",to:"db",label:"EF Core"}] };
-export function Architecture(){ return <div style={{height:400}}><JsonFlow data={diagram}/></div>; }
+const diagram: Diagram = {
+  direction: "LR",
+  nodes: [
+    { id: "api", label: "API", type: "service" },
+    {
+      id: "db",
+      label: "PostgreSQL",
+      type: "database",
+      lines: ["orders", "customers"],
+    },
+  ],
+  edges: [{ from: "api", to: "db", label: "EF Core" }],
+};
+export function Architecture() {
+  return (
+    <div style={{ height: 400 }}>
+      <JsonFlow data={diagram} />
+    </div>
+  );
+}
 ```
 
 ## Development
