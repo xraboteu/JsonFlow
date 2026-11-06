@@ -1,59 +1,32 @@
 # @jsonflowjs/core
 
-Core JSON-first model, validation and deterministic layout engine for JsonFlow.
-
-## Install
-
-```bash
-npm install @jsonflowjs/core
-```
-
-## What it provides
-
-- Diagram model for nodes and edges
-- Validation with explicit errors
-- Deterministic layouts: `LR`, `RL`, `TB`, `BT`
-- Positioned nodes and edges ready for rendering
-- No React dependency
-
-## Example
+JSON-first diagram model, validation, SCC-aware layout, ports and edge routing.
 
 ```ts
-import { layoutDiagram, type Diagram } from "@jsonflowjs/core";
+import {
+  validateDiagram,
+  layoutDiagram,
+  exportDiagramJson,
+  type Diagram,
+} from "@jsonflowjs/core";
 
 const diagram: Diagram = {
   direction: "LR",
   nodes: [
-    { id: "api", label: "API", type: "service" },
-    { id: "db", label: "PostgreSQL", type: "database" }
+    {
+      id: "a",
+      label: "A",
+      ports: [{ id: "out", side: "right" }],
+      data: { fields: [] },
+    },
+    { id: "b", label: "B", ports: [{ id: "in", side: "left" }] },
   ],
-  edges: [
-    { from: "api", to: "db", label: "EF Core" }
-  ]
+  edges: [{ from: "a", fromPort: "out", to: "b", toPort: "in" }],
 };
 
-const layout = layoutDiagram(diagram);
-console.log(layout.nodes);
-```
-
-## Validation
-
-```ts
-import { validateDiagram } from "@jsonflowjs/core";
-
 validateDiagram(diagram);
+const layout = layoutDiagram(diagram, { routing: "orthogonal" });
+exportDiagramJson(diagram);
 ```
 
-Invalid references, duplicate IDs and unsupported values raise a `JsonFlowValidationError`.
-
-## React
-
-If you want the SVG React renderer, install:
-
-```bash
-npm install @jsonflowjs/react
-```
-
-## License
-
-MIT
+See `/docs` for architecture, ports, layout and migration notes.

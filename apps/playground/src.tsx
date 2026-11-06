@@ -1,1 +1,414 @@
-import React,{useState}from"react";import{createRoot}from"react-dom/client";import{JsonFlow,type Diagram}from"@jsonflowjs/react";const initial:Diagram={direction:"LR",nodes:[{id:"api",label:"API",type:"service"},{id:"queue",label:"RabbitMQ",type:"queue"},{id:"worker",label:"Worker",type:"service"},{id:"db",label:"PostgreSQL",type:"database"}],edges:[{from:"api",to:"queue"},{from:"queue",to:"worker"},{from:"worker",to:"db",label:"EF Core"}]};function App(){const[text,setText]=useState(JSON.stringify(initial,null,2));let data:Diagram|undefined,error="";try{data=JSON.parse(text)}catch(e){error=String(e)}return <main style={{fontFamily:"system-ui",padding:24,display:"grid",gridTemplateColumns:"minmax(320px,1fr) 2fr",gap:24,height:"90vh"}}><section><h1>JsonFlow Playground</h1><p>Edit JSON and see the SVG diagram instantly.</p><textarea aria-label="Diagram JSON" value={text} onChange={e=>setText(e.target.value)} style={{width:"100%",height:"75%",fontFamily:"monospace"}}/>{error&&<pre>{error}</pre>}</section><section style={{border:"1px solid #cbd5e1",borderRadius:12,overflow:"hidden"}}>{data&&<JsonFlow data={data}/>}</section></main>}createRoot(document.getElementById("root")!).render(<App/>);
+import React, { useMemo, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { exportDiagramJson, type Diagram } from "@jsonflowjs/core";
+import {
+  exportSvg,
+  JsonFlow,
+  type NodeRendererProps,
+  type ViewportApi,
+} from "@jsonflowjs/react";
+
+const examples: Record<string, Diagram> = {
+  architecture: {
+    direction: "LR",
+    nodes: [
+      { id: "api", label: "API", type: "service" },
+      { id: "queue", label: "RabbitMQ", type: "queue" },
+      { id: "worker", label: "Worker", type: "service" },
+      { id: "db", label: "PostgreSQL", type: "database" },
+    ],
+    edges: [
+      { from: "api", to: "queue" },
+      { from: "queue", to: "worker" },
+      { from: "worker", to: "db", label: "EF Core" },
+    ],
+  },
+  customNodes: {
+    direction: "LR",
+    nodes: [
+      {
+        id: "users",
+        label: "Users",
+        type: "entity",
+        width: 200,
+        height: 120,
+        data: {
+          fields: [
+            { name: "Id", type: "int", key: "PK" },
+            { name: "Email", type: "string" },
+          ],
+        },
+        ports: [
+          { id: "pk", side: "right", position: 0.35 },
+          { id: "out", side: "right", position: 0.7 },
+        ],
+      },
+      {
+        id: "orders",
+        label: "Orders",
+        type: "entity",
+        width: 200,
+        height: 140,
+        data: {
+          fields: [
+            { name: "Id", type: "int", key: "PK" },
+            { name: "UserId", type: "int", key: "FK" },
+            { name: "Total", type: "decimal" },
+          ],
+        },
+        ports: [
+          { id: "fk-user", side: "left", position: 0.45 },
+          { id: "pk", side: "right", position: 0.35 },
+        ],
+      },
+    ],
+    edges: [
+      {
+        id: "users-orders",
+        from: "users",
+        fromPort: "pk",
+        to: "orders",
+        toPort: "fk-user",
+        label: "1:N",
+      },
+    ],
+  },
+  ports: {
+    direction: "LR",
+    nodes: [
+      {
+        id: "a",
+        label: "Service A",
+        type: "service",
+        ports: [
+          { id: "out1", side: "right", position: 0.3 },
+          { id: "out2", side: "right", position: 0.7 },
+        ],
+      },
+      {
+        id: "b",
+        label: "Service B",
+        type: "service",
+        ports: [
+          { id: "in1", side: "left", position: 0.3 },
+          { id: "in2", side: "left", position: 0.7 },
+        ],
+      },
+    ],
+    edges: [
+      { id: "r1", from: "a", fromPort: "out1", to: "b", toPort: "in1", label: "cmd" },
+      { id: "r2", from: "a", fromPort: "out2", to: "b", toPort: "in2", label: "evt", type: "dashed" },
+    ],
+  },
+  cyclic: {
+    nodes: [
+      { id: "a", label: "A" },
+      { id: "b", label: "B" },
+      { id: "c", label: "C" },
+    ],
+    edges: [
+      { from: "a", to: "b" },
+      { from: "b", to: "c" },
+      { from: "c", to: "a" },
+      { id: "self", from: "b", to: "b", label: "retry" },
+    ],
+  },
+  relational: {
+    direction: "LR",
+    nodes: [
+      {
+        id: "customer",
+        label: "Customer",
+        type: "entity",
+        width: 220,
+        height: 130,
+        data: {
+          kind: "entity",
+          fields: [
+            { name: "Id", type: "uuid", key: "PK" },
+            { name: "Name", type: "string" },
+            { name: "ParentId", type: "uuid", key: "FK" },
+          ],
+        },
+        ports: [
+          { id: "pk", side: "right", position: 0.3 },
+          { id: "parent", side: "left", position: 0.7 },
+        ],
+      },
+      {
+        id: "order",
+        label: "Order",
+        type: "entity",
+        width: 220,
+        height: 150,
+        data: {
+          kind: "entity",
+          fields: [
+            { name: "Id", type: "uuid", key: "PK" },
+            { name: "CustomerId", type: "uuid", key: "FK" },
+            { name: "Status", type: "string" },
+          ],
+        },
+        ports: [
+          { id: "fk-customer", side: "left", position: 0.4 },
+          { id: "pk", side: "right", position: 0.3 },
+        ],
+      },
+      {
+        id: "order-line",
+        label: "OrderLine",
+        type: "entity",
+        width: 220,
+        height: 150,
+        data: {
+          kind: "entity",
+          fields: [
+            { name: "Id", type: "uuid", key: "PK" },
+            { name: "OrderId", type: "uuid", key: "FK" },
+            { name: "Qty", type: "int" },
+          ],
+        },
+        ports: [{ id: "fk-order", side: "left", position: 0.4 }],
+      },
+    ],
+    edges: [
+      {
+        id: "cust-self",
+        from: "customer",
+        fromPort: "pk",
+        to: "customer",
+        toPort: "parent",
+        label: "0..1",
+      },
+      {
+        id: "cust-order",
+        from: "customer",
+        fromPort: "pk",
+        to: "order",
+        toPort: "fk-customer",
+        label: "1:N",
+      },
+      {
+        id: "order-line",
+        from: "order",
+        fromPort: "pk",
+        to: "order-line",
+        toPort: "fk-order",
+        label: "1:N",
+      },
+    ],
+  },
+  large100: (() => {
+    const nodes = Array.from({ length: 100 }, (_, i) => ({
+      id: `n${i}`,
+      label: `N${i}`,
+      width: 90,
+      height: 40,
+    }));
+    const edges = Array.from({ length: 120 }, (_, i) => ({
+      id: `e${i}`,
+      from: `n${i % 100}`,
+      to: `n${(i * 3 + 1) % 100}`,
+    }));
+    return { direction: "LR" as const, nodes, edges };
+  })(),
+};
+
+function EntityNode({
+  label,
+  data,
+  width,
+  height,
+  selected,
+}: NodeRendererProps) {
+  const fields = Array.isArray(data?.fields)
+    ? (data!.fields as Array<{ name: string; type?: string; key?: string }>)
+    : [];
+  return (
+    <g>
+      <rect
+        width={width}
+        height={height}
+        rx={6}
+        fill={selected ? "#dbeafe" : "#f8fafc"}
+        stroke="#334155"
+        strokeWidth={selected ? 2.5 : 1.5}
+      />
+      <rect width={width} height={28} rx={6} fill="#0f172a" />
+      <text x={12} y={19} fill="#f8fafc" fontFamily="IBM Plex Sans, system-ui" fontSize="13">
+        {label}
+      </text>
+      {fields.map((f, i) => (
+        <text
+          key={f.name}
+          x={12}
+          y={48 + i * 18}
+          fill="#0f172a"
+          fontFamily="IBM Plex Mono, ui-monospace, monospace"
+          fontSize="12"
+        >
+          {f.key ? `[${f.key}] ` : ""}
+          {f.name}
+          {f.type ? ` : ${f.type}` : ""}
+        </text>
+      ))}
+    </g>
+  );
+}
+
+function App() {
+  const [example, setExample] = useState<keyof typeof examples>("architecture");
+  const [text, setText] = useState(JSON.stringify(examples.architecture, null, 2));
+  const [selected, setSelected] = useState<string | null>(null);
+  const [theme, setTheme] = useState<"light" | "dark">("light");
+  const viewportRef = useRef<ViewportApi | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  let data: Diagram | undefined;
+  let error = "";
+  try {
+    data = JSON.parse(text) as Diagram;
+  } catch (e) {
+    error = String(e);
+  }
+
+  const nodeRenderers = useMemo(
+    () => ({
+      entity: EntityNode,
+    }),
+    [],
+  );
+
+  return (
+    <main
+      style={{
+        fontFamily: '"IBM Plex Sans", system-ui, sans-serif',
+        padding: 24,
+        display: "grid",
+        gridTemplateColumns: "minmax(320px, 1fr) 2fr",
+        gap: 24,
+        height: "100vh",
+        boxSizing: "border-box",
+        background: "linear-gradient(160deg, #f1f5f9, #e2e8f0 40%, #f8fafc)",
+      }}
+    >
+      <section style={{ display: "flex", flexDirection: "column", gap: 12, minHeight: 0 }}>
+        <h1 style={{ margin: 0, fontFamily: '"Fraunces", Georgia, serif', fontSize: 28 }}>
+          JsonFlow Playground
+        </h1>
+        <p style={{ margin: 0, color: "#475569" }}>
+          v0.2 — custom nodes, ports, cycles, zoom/pan, export
+        </p>
+        <label>
+          Example{" "}
+          <select
+            aria-label="Example diagram"
+            value={example}
+            onChange={(e) => {
+              const key = e.target.value as keyof typeof examples;
+              setExample(key);
+              setText(JSON.stringify(examples[key], null, 2));
+              setSelected(null);
+            }}
+          >
+            <option value="architecture">1. Architecture</option>
+            <option value="customNodes">2. Custom nodes</option>
+            <option value="ports">3. Ports & relations</option>
+            <option value="cyclic">4. Cyclic graph</option>
+            <option value="relational">5. Relational (opaque data)</option>
+            <option value="large100">6. 100 nodes</option>
+          </select>
+        </label>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+          <button type="button" onClick={() => viewportRef.current?.zoomIn()}>
+            Zoom +
+          </button>
+          <button type="button" onClick={() => viewportRef.current?.zoomOut()}>
+            Zoom −
+          </button>
+          <button type="button" onClick={() => viewportRef.current?.fitView()}>
+            Fit View
+          </button>
+          <button type="button" onClick={() => viewportRef.current?.resetView()}>
+            Reset
+          </button>
+          <button
+            type="button"
+            onClick={() => setTheme((t) => (t === "light" ? "dark" : "light"))}
+          >
+            Theme
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (!data) return;
+              const blob = new Blob([exportDiagramJson(data)], { type: "application/json" });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement("a");
+              a.href = url;
+              a.download = "diagram.json";
+              a.click();
+              URL.revokeObjectURL(url);
+            }}
+          >
+            Export JSON
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const svg = exportSvg(rootRef.current);
+              const blob = new Blob([svg], { type: "image/svg+xml" });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement("a");
+              a.href = url;
+              a.download = "diagram.svg";
+              a.click();
+              URL.revokeObjectURL(url);
+            }}
+          >
+            Export SVG
+          </button>
+        </div>
+        <div aria-live="polite">Selection: {selected ?? "(none)"}</div>
+        <textarea
+          aria-label="Diagram JSON"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          style={{
+            width: "100%",
+            flex: 1,
+            fontFamily: '"IBM Plex Mono", ui-monospace, monospace',
+            fontSize: 12,
+            borderRadius: 8,
+            border: "1px solid #cbd5e1",
+            padding: 12,
+          }}
+        />
+        {error && <pre style={{ color: "#b91c1c" }}>{error}</pre>}
+      </section>
+      <section
+        ref={rootRef}
+        style={{
+          border: "1px solid #cbd5e1",
+          borderRadius: 12,
+          overflow: "hidden",
+          minHeight: 0,
+          background: theme === "dark" ? "#0f172a" : "#fff",
+        }}
+      >
+        {data && (
+          <JsonFlow
+            data={data}
+            theme={theme === "dark" ? { background: "#0f172a" } : undefined}
+            nodeRenderers={nodeRenderers}
+            selectedNodeId={selected}
+            onSelectionChange={setSelected}
+            viewportRef={viewportRef}
+          />
+        )}
+      </section>
+    </main>
+  );
+}
+
+createRoot(document.getElementById("root")!).render(<App />);
