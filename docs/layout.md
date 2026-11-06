@@ -1,0 +1,37 @@
+# Layout
+
+## Entrée
+
+```ts
+import { layoutDiagram, type Diagram, type LayoutOptions } from "@jsonflowjs/core";
+
+const options: LayoutOptions = {
+  gap: 70,
+  nodeGap: 70,
+  padding: 32,
+  measuredSizes: { "users": { width: 220, height: 140 } },
+  routing: "orthogonal",
+};
+
+const result = layoutDiagram(diagram, options);
+```
+
+## Stratégie SCC
+
+1. Calcul des composantes fortement connexes (Tarjan, ordre déterministe)
+2. Condensation en DAG de composantes
+3. Niveaux topologiques sur le DAG
+4. Placement grille compacte dans chaque SCC (cycles)
+5. Passe de résolution des chevauchements résiduels
+
+Garanties :
+
+- Pas de boucle infinie / dépassement de pile volontaire
+- Résultat déterministe pour une entrée donnée
+- Aucun chevauchement de rectangles de nœuds
+
+## Dimensions
+
+Priorité : `measuredSizes[id]` → `node.width/height` → défauts (150×64, cercle 72×72).
+
+Core ne mesure **jamais** le DOM.

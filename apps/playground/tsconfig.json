@@ -1,1 +1,8 @@
-{"extends":"../../tsconfig.base.json","compilerOptions":{"noEmit":true},"include":["src.tsx","vite.config.ts","../../packages/core/src","../../packages/react/src"]}
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "types": ["vite/client"]
+  },
+  "include": ["src.tsx"]
+}

@@ -1,1 +1,16 @@
-import{defineConfig}from"vite";import react from"@vitejs/plugin-react";export default defineConfig({plugins:[react()]});
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { defineConfig } from "vite";
+import react from "@vitejs/plugin-react";
+
+const root = path.dirname(fileURLToPath(import.meta.url));
+
+export default defineConfig({
+  plugins: [react()],
+  resolve: {
+    alias: {
+      "@jsonflowjs/core": path.resolve(root, "../../packages/core/src/index.ts"),
+      "@jsonflowjs/react": path.resolve(root, "../../packages/react/src/index.tsx"),
+    },
+  },
+});

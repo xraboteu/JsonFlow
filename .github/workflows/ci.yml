@@ -15,3 +15,10 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium
+        working-directory: apps/playground
+      - name: Playground E2E
+        run: npm run test:e2e -w @jsonflowjs/playground
+        env:
+          CI: true
