@@ -1,1 +1,15 @@
-import{fileURLToPath,URL}from"node:url";import{defineConfig}from"vitest/config";export default defineConfig({resolve:{alias:{"@jsonflowjs/core":fileURLToPath(new URL("../core/src/index.ts",import.meta.url))}}});
+import { fileURLToPath, URL } from "node:url";
+import { defineConfig } from "vitest/config";
+
+export default defineConfig({
+  resolve: {
+    alias: {
+      "@jsonflowjs/core": fileURLToPath(
+        new URL("../core/src/index.ts", import.meta.url),
+      ),
+    },
+  },
+  test: {
+    environment: "jsdom",
+  },
+});
