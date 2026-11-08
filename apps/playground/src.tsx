@@ -277,6 +277,23 @@ const examples: Record<string, Diagram> = {
   })(),
 };
 
+function buildLarge(count: number): Diagram {
+  const nodes = Array.from({ length: count }, (_, index) => ({
+    id: `n${index}`,
+    label: `N${index}`,
+    width: 90,
+    height: 40,
+  }));
+  const edges = Array.from({ length: Math.floor(count * 1.2) }, (_, index) => ({
+    id: `e${index}`,
+    from: `n${index % count}`,
+    to: `n${(index * 7 + 1) % count}`,
+  }));
+  return { direction: "LR", nodes, edges };
+}
+
+const largeGraph = buildLarge(1000);
+
 function EntityNode({
   label,
   data,
@@ -319,8 +336,17 @@ function EntityNode({
   );
 }
 
+type ExampleKey = keyof typeof examples | "viewer" | "validation" | "large";
+
+function diagramFor(example: ExampleKey): Diagram {
+  if (example === "viewer") return examples.architecture;
+  if (example === "validation") return examples.connections;
+  if (example === "large") return largeGraph;
+  return examples[example];
+}
+
 function App() {
-  const [example, setExample] = useState<keyof typeof examples>("architecture");
+  const [example, setExample] = useState<ExampleKey>("architecture");
   const [text, setText] = useState(JSON.stringify(examples.architecture, null, 2));
   const [docRev, setDocRev] = useState(0);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -328,6 +354,7 @@ function App() {
   const [showGrid, setShowGrid] = useState(false);
   const [snapToGrid, setSnapToGrid] = useState(false);
   const [readOnly, setReadOnly] = useState(false);
+  const [linkEditing, setLinkEditing] = useState(true);
   const [allowCycles, setAllowCycles] = useState(true);
   const [notice, setNotice] = useState("");
   const [history, setHistory] = useState({ canUndo: false, canRedo: false });
@@ -337,10 +364,14 @@ function App() {
 
   let data: Diagram | undefined;
   let error = "";
-  try {
-    data = JSON.parse(text) as Diagram;
-  } catch (e) {
-    error = String(e);
+  if (example === "large") {
+    data = largeGraph;
+  } else {
+    try {
+      data = JSON.parse(text) as Diagram;
+    } catch (e) {
+      error = String(e);
+    }
   }
 
   const nodeRenderers = useMemo(
@@ -376,22 +407,31 @@ function App() {
             aria-label="Example diagram"
             value={example}
             onChange={(e) => {
-              const key = e.target.value as keyof typeof examples;
+              const key = e.target.value as ExampleKey;
               setExample(key);
-              setText(JSON.stringify(examples[key], null, 2));
+              setReadOnly(key === "viewer");
+              setLinkEditing(key !== "viewer");
+              setText(
+                key === "large"
+                  ? "{\n  \"note\": \"1000 nœuds générés. Cette zone ne contient pas le document.\"\n}"
+                  : JSON.stringify(diagramFor(key), null, 2),
+              );
               setSelectedIds([]);
               setNotice("");
               setDocRev((rev) => rev + 1);
               setHistory({ canUndo: false, canRedo: false });
             }}
           >
-            <option value="architecture">1. Architecture</option>
-            <option value="customNodes">2. Custom nodes</option>
-            <option value="ports">3. Ports & relations</option>
-            <option value="cyclic">4. Cyclic graph</option>
-            <option value="relational">5. Relational (opaque data)</option>
-            <option value="connections">6. Interactive connections</option>
-            <option value="large100">7. 100 nodes</option>
+            <option value="viewer">Visualiseur</option>
+            <option value="architecture">Éditeur</option>
+            <option value="validation">Validation personnalisée</option>
+            <option value="large">Graphe volumineux (1000)</option>
+            <option value="customNodes">Nœuds personnalisés</option>
+            <option value="ports">Ports et relations</option>
+            <option value="cyclic">Graphe cyclique</option>
+            <option value="relational">Données opaques</option>
+            <option value="connections">Connexions</option>
+            <option value="large100">100 nœuds</option>
           </select>
         </label>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
@@ -454,7 +494,7 @@ function App() {
           <button
             type="button"
             onClick={() => {
-              const svg = exportSvg(rootRef.current);
+              const svg = editorRef.current?.exportSvg() ?? exportSvg(rootRef.current);
               const blob = new Blob([svg], { type: "image/svg+xml" });
               const url = URL.createObjectURL(blob);
               const a = document.createElement("a");
@@ -468,6 +508,21 @@ function App() {
           </button>
         </div>
         <div aria-live="polite">Selection: {selectedIds.join(", ") || "(none)"}</div>
+        {example === "viewer" ? (
+          <p style={{ margin: 0, color: "#475569" }}>
+            Lecture seule. La sélection, le zoom et le panoramique restent disponibles.
+          </p>
+        ) : null}
+        {example === "validation" ? (
+          <p style={{ margin: 0, color: "#475569" }}>
+            Un port event refuse un port command. Les autres contrôles structurels restent actifs.
+          </p>
+        ) : null}
+        {example === "large" ? (
+          <p style={{ margin: 0, color: "#475569" }}>
+            1 000 nœuds. Le rendu ne monte que la fenêtre visible, avec une marge autour.
+          </p>
+        ) : null}
         {notice ? (
           <div aria-live="polite" style={{ color: "#b91c1c" }}>
             {notice}
@@ -513,8 +568,10 @@ function App() {
             viewportRef={viewportRef}
             editorRef={editorRef}
             readOnly={readOnly}
+            connections={linkEditing}
             showGrid={showGrid}
             snapToGrid={snapToGrid}
+            onError={(layoutError) => setNotice(layoutError.message)}
             connectionPolicy={{ allowCycles }}
             connectionRules={[
               ({ fromPort, toPort }) => {

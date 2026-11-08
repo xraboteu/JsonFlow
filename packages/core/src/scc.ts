@@ -22,6 +22,7 @@ export function stronglyConnectedComponents(
 
   let nextIndex = 0;
   const components: string[][] = [];
+  const order = new Map(nodeIds.map((id, index) => [id, index]));
 
   function strongConnect(v: string): void {
     index.set(v, nextIndex);
@@ -47,9 +48,9 @@ export function stronglyConnectedComponents(
         onStack.delete(w);
         comp.push(w);
       } while (w !== v);
-      // Stable order within component: original nodeIds order
-      const order = new Map(nodeIds.map((id, i) => [id, i]));
-      comp.sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0));
+      if (comp.length > 1) {
+        comp.sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0));
+      }
       components.push(comp);
     }
   }
@@ -87,17 +88,21 @@ export function componentLevels(
     indegree[b] += 1;
   }
 
+  for (const list of outgoing) list.sort((a, b) => a - b);
+
   const level = new Array(n).fill(0);
   const queue = indegree
-    .map((d, i) => (d === 0 ? i : -1))
-    .filter((i) => i >= 0);
-  // Preserve component discovery order among roots
+    .map((degree, index) => (degree === 0 ? index : -1))
+    .filter((index) => index >= 0);
+  // Preserve component discovery order among roots.
   queue.sort((a, b) => a - b);
 
-  while (queue.length) {
-    const c = queue.shift()!;
-    for (const next of outgoing[c].sort((a, b) => a - b)) {
-      level[next] = Math.max(level[next], level[c] + 1);
+  let head = 0;
+  while (head < queue.length) {
+    const current = queue[head];
+    head += 1;
+    for (const next of outgoing[current]) {
+      level[next] = Math.max(level[next], level[current] + 1);
       indegree[next] -= 1;
       if (indegree[next] === 0) queue.push(next);
     }

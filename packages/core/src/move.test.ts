@@ -36,6 +36,31 @@ describe("moveNodes / withNodePositions", () => {
     expect(next.nodes[1]).toBe(frozen.nodes[1]);
   });
 
+  it("réutilise les arêtes dont les extrémités n'ont pas bougé", () => {
+    const source: Diagram = {
+      nodes: [
+        { id: "a", label: "A", x: 0, y: 0, width: 40, height: 20 },
+        { id: "b", label: "B", x: 120, y: 0, width: 40, height: 20 },
+        { id: "c", label: "C", x: 240, y: 80, width: 40, height: 20 },
+      ],
+      edges: [
+        { id: "ab", from: "a", to: "b" },
+        { id: "bc", from: "b", to: "c" },
+      ],
+    };
+    const layout = layoutDiagram(source);
+    const moved = moveNodes(source, layout, { a: { x: 10, y: 30 } });
+    const untouched = moved.edges.find((edge) => edge.id === "bc");
+    const previous = layout.edges.find((edge) => edge.id === "bc");
+    expect(untouched).toBe(previous);
+    expect(moved.edges.find((edge) => edge.id === "ab")).not.toBe(
+      layout.edges.find((edge) => edge.id === "ab"),
+    );
+    expect(moved.edges.find((edge) => edge.id === "ab")?.points).not.toEqual(
+      layout.edges.find((edge) => edge.id === "ab")?.points,
+    );
+  });
+
   it("retourne le même layout si les coordonnées sont inchangées", () => {
     const layout = layoutDiagram(diagram);
     expect(moveNodes(diagram, layout, { a: { x: 40, y: 40 } })).toBe(layout);

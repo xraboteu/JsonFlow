@@ -71,6 +71,8 @@ npm run dev -w @jsonflowjs/playground
 - [Layout](docs/layout.md)
 - [Interactions](docs/interactions.md)
 - [Éditeur](docs/editor.md)
+- [API publique](docs/api.md)
+- [Performances](docs/performance/report.md)
 - [Migration 0.1 → 0.2](docs/migration-v0.1-to-v0.2.md)
 - [Audit moteur générique](docs/audit/2026-11-08-moteur-generique.md)
 - [ATDD report](docs/atdd-v0.2-report.md)

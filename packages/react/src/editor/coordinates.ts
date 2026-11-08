@@ -47,6 +47,44 @@ export function zoomAt(
   };
 }
 
+export interface WorldWindow {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+/** Visible world rectangle expanded by `overscanScreens` viewports on every side. */
+export function worldWindow(
+  viewport: ViewportState,
+  width: number,
+  height: number,
+  overscanScreens = 0.75,
+): WorldWindow {
+  const scale = viewport.scale || 1;
+  const originX = -viewport.tx / scale;
+  const originY = -viewport.ty / scale;
+  const viewWidth = width / scale;
+  const viewHeight = height / scale;
+  const padX = viewWidth * overscanScreens;
+  const padY = viewHeight * overscanScreens;
+  return {
+    minX: originX - padX,
+    minY: originY - padY,
+    maxX: originX + viewWidth + padX,
+    maxY: originY + viewHeight + padY,
+  };
+}
+
+export function windowContains(outer: WorldWindow, inner: WorldWindow): boolean {
+  return (
+    inner.minX >= outer.minX &&
+    inner.minY >= outer.minY &&
+    inner.maxX <= outer.maxX &&
+    inner.maxY <= outer.maxY
+  );
+}
+
 /** Bounds used by fitView. Matches graph width/height when content stays in that box. */
 export function contentBox(graph: LayoutResult): ContentBox {
   let minX = 0;
