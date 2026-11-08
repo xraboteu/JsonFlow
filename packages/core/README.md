@@ -7,6 +7,7 @@ import {
   validateDiagram,
   layoutDiagram,
   exportDiagramJson,
+  parseDiagram,
   type Diagram,
 } from "@jsonflowjs/core";
 
@@ -26,7 +27,8 @@ const diagram: Diagram = {
 
 validateDiagram(diagram);
 const layout = layoutDiagram(diagram, { routing: "orthogonal" });
-exportDiagramJson(diagram);
+const json = exportDiagramJson(diagram);
+const again = parseDiagram(json);
 ```
 
-See `/docs` for architecture, ports, layout and migration notes.
+`parseDiagram` accepts a JSON string or a parsed value. See `/docs/graph-model.md` for identifiers, ports, positions, groups and subgraphs.

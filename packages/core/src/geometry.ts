@@ -53,3 +53,8 @@ export function resolveNodeSize(
 export function pointEqual(a: Point, b: Point, eps = 0.01): boolean {
   return Math.abs(a.x - b.x) <= eps && Math.abs(a.y - b.y) <= eps;
 }
+
+/** True when the node carries a persisted finite position. Partial coordinates are invalid. */
+export function hasExplicitPosition(node: { x?: number; y?: number }): boolean {
+  return Number.isFinite(node.x) && Number.isFinite(node.y);
+}
