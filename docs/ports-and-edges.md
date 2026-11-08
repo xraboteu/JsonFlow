@@ -16,8 +16,11 @@
 
 - `side` : `top` | `right` | `bottom` | `left`
 - `position` : `[0, 1]` le long du côté (défaut `0.5`)
+- `kind` optionnel : `input` | `output` | `bidirectional`. Sans `kind`, le port reste purement géométrique.
 - Ids uniques **par nœud**
 - Optionnels : sans ports, l’attache est déterministe sur le côté face à la cible
+
+Une arête orientée (`directed` absent ou `true`) peut partir d’un port `output` ou `bidirectional` et arriver sur un port `input` ou `bidirectional`. Une arête `directed: false` ne porte pas de flèche et n’impose pas ce sens.
 
 ## Relations
 

@@ -1,4 +1,5 @@
-import { anyNodesOverlap, resolveNodeSize } from "./geometry.js";
+import { anyNodesOverlap, hasExplicitPosition, rectsOverlap, resolveNodeSize } from "./geometry.js";
+import { positionGroups } from "./groups.js";
 import { attachPorts, normalizePorts } from "./ports.js";
 import { routeEdges } from "./routing.js";
 import { componentLevels, stronglyConnectedComponents } from "./scc.js";
@@ -66,7 +67,7 @@ function placeComponentGrid(
  * Deterministic layered layout with SCC condensation for cycles.
  * Does not depend on the DOM; optional measuredSizes come from the renderer.
  */
-export function layoutDiagram(
+function layoutAutomatic(
   diagram: Diagram,
   options: LayoutOptions = {},
 ): LayoutResult {
@@ -221,4 +222,144 @@ export function layoutDiagram(
   }
 
   return { width, height, nodes: positioned, edges };
+}
+
+function shiftNode(node: PositionedNode, dx: number, dy: number): PositionedNode {
+  if (dx === 0 && dy === 0) return node;
+  const moved = { ...node, x: node.x + dx, y: node.y + dy };
+  return { ...moved, ports: attachPorts(moved) };
+}
+
+function placePinned(
+  nodes: DiagramNode[],
+  measured: LayoutOptions["measuredSizes"],
+): PositionedNode[] {
+  return nodes.map((node) => {
+    const size = resolveNodeSize(node, measured);
+    const base = {
+      ...node,
+      x: node.x as number,
+      y: node.y as number,
+      width: size.width,
+      height: size.height,
+      ports: normalizePorts(node),
+    };
+    return { ...base, ports: attachPorts(base) };
+  });
+}
+
+/**
+ * Pinned nodes stay at their persisted coordinates.
+ * Unpinned nodes are laid out among themselves, then placed to the right of the pinned frame.
+ */
+function layoutWithExplicitPositions(
+  diagram: Diagram,
+  options: LayoutOptions,
+): LayoutResult {
+  const gap = options.gap ?? 70;
+  const nodeGap = options.nodeGap ?? gap;
+  const padding = options.padding ?? 32;
+  const routing = options.routing ?? "orthogonal";
+  const pinned = diagram.nodes.filter((node) => hasExplicitPosition(node));
+  const free = diagram.nodes.filter((node) => !hasExplicitPosition(node));
+  const positioned = placePinned(pinned, options.measuredSizes);
+
+  if (free.length) {
+    const freeIds = new Set(free.map((node) => node.id));
+    const freeLayout = layoutAutomatic(
+      {
+        direction: diagram.direction,
+        nodes: free,
+        edges: diagram.edges.filter(
+          (edge) => freeIds.has(edge.from) && freeIds.has(edge.to),
+        ),
+      },
+      options,
+    );
+    let dx = 0;
+    if (positioned.length) {
+      const pinnedRight = Math.max(...positioned.map((node) => node.x + node.width));
+      const freeLeft = Math.min(...freeLayout.nodes.map((node) => node.x));
+      dx = pinnedRight + gap - freeLeft;
+    }
+    for (const node of freeLayout.nodes) positioned.push(shiftNode(node, dx, 0));
+
+    for (const node of positioned) {
+      if (!freeIds.has(node.id)) continue;
+      let guard = 0;
+      let collided = true;
+      while (collided && guard < 1000) {
+        collided = false;
+        guard += 1;
+        for (const other of positioned) {
+          if (other === node) continue;
+          if (rectsOverlap(node, other)) {
+            node.y = other.y + other.height + nodeGap;
+            node.ports = attachPorts(node);
+            collided = true;
+          }
+        }
+      }
+    }
+  }
+
+  let maxX = 0;
+  let maxY = 0;
+  for (const node of positioned) {
+    maxX = Math.max(maxX, node.x + node.width);
+    maxY = Math.max(maxY, node.y + node.height);
+  }
+  const width = diagram.nodes.length ? maxX + padding : padding * 2;
+  const height = diagram.nodes.length ? maxY + padding : padding * 2;
+  return {
+    width,
+    height,
+    nodes: positioned,
+    edges: routeEdges(positioned, diagram.edges, routing),
+  };
+}
+
+function withGroupBounds(diagram: Diagram, result: LayoutResult): LayoutResult {
+  if (diagram.groups === undefined) return result;
+  let nodes = result.nodes;
+  let edges = result.edges;
+  let groups = positionGroups(diagram, nodes);
+  const minX = Math.min(0, ...nodes.map((node) => node.x), ...groups.map((group) => group.x));
+  const minY = Math.min(0, ...nodes.map((node) => node.y), ...groups.map((group) => group.y));
+  let width = result.width;
+  let height = result.height;
+  const pinned = diagram.nodes.some((node) => hasExplicitPosition(node));
+  if (!pinned && (minX < 0 || minY < 0)) {
+    const dx = minX < 0 ? -minX : 0;
+    const dy = minY < 0 ? -minY : 0;
+    nodes = nodes.map((node) => shiftNode(node, dx, dy));
+    edges = edges.map((edge) => ({
+      ...edge,
+      points: edge.points.map((point) => ({ x: point.x + dx, y: point.y + dy })),
+    }));
+    groups = positionGroups(diagram, nodes);
+    width += dx;
+    height += dy;
+  }
+  for (const group of groups) {
+    width = Math.max(width, group.x + group.width);
+    height = Math.max(height, group.y + group.height);
+  }
+  return { ...result, nodes, edges, groups, width, height };
+}
+
+/**
+ * Deterministic layered layout with SCC condensation for cycles.
+ * Nodes that already have x and y keep those coordinates.
+ * Does not depend on the DOM; optional measuredSizes come from the renderer.
+ */
+export function layoutDiagram(
+  diagram: Diagram,
+  options: LayoutOptions = {},
+): LayoutResult {
+  validateDiagram(diagram);
+  const laidOut = diagram.nodes.some((node) => hasExplicitPosition(node))
+    ? layoutWithExplicitPositions(diagram, options)
+    : layoutAutomatic(diagram, options);
+  return withGroupBounds(diagram, laidOut);
 }

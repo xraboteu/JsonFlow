@@ -25,6 +25,10 @@ Diagram JSON → validateDiagram → layoutDiagram (SCC + couches + ports + rout
                          JsonFlow (SVG + viewport + sélection)
 ```
 
-## Frontière SQL / ERD
+## Frontière métier
 
-CSharpDataGenerator (ou toute app) mappe son modèle relationnel vers `DiagramNode` + `data` + `ports` + `DiagramEdge`. Core ne connaît pas `Table`, `ForeignKey` ni `DatabaseSchema`.
+CSharpDataGenerator, Terraform Studio ou toute autre app mappe son modèle vers `Diagram`. Core ne connaît ni `Table`, ni `ForeignKey`, ni ressource Terraform, ni conteneur Cosmos DB.
+
+Le contrat du document (ids, ports `kind`, arêtes `directed`, positions `x`/`y`, `groups`, `subgraph`, `data`, `parseDiagram`) est décrit dans [le modèle de graphe](graph-model.md). L’audit qui justifie ces champs est dans [docs/audit](audit/2026-11-08-moteur-generique.md).
+
+`@jsonflowjs/core` ne dépend pas de React. Le rendu ne dépend pas de React Flow.

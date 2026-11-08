@@ -280,8 +280,34 @@ export function JsonFlow({
             height={graph.height}
             fill="transparent"
           />
+          {graph.groups?.map((group) => (
+            <g key={group.id} data-group-id={group.id}>
+              <rect
+                x={group.x}
+                y={group.y}
+                width={group.width}
+                height={group.height}
+                fill={t.groupFill}
+                stroke={t.nodeStroke}
+                strokeDasharray="5 4"
+                rx={8}
+              />
+              {group.label ? (
+                <text
+                  x={group.x + 8}
+                  y={group.y + 14}
+                  fill={t.text}
+                  fontFamily="system-ui,sans-serif"
+                  fontSize="12"
+                >
+                  {group.label}
+                </text>
+              ) : null}
+            </g>
+          ))}
           {graph.edges.map((e) => {
             const highlighted = highlightedEdges.has(e.id);
+            const undirected = e.directed === false;
             const stroke = highlighted
               ? (t.highlightEdge ?? t.edge)
               : t.edge;
@@ -292,6 +318,7 @@ export function JsonFlow({
               <g
                 key={e.id}
                 data-edge-id={e.id}
+                data-directed={undirected ? "false" : "true"}
                 data-highlighted={highlighted || undefined}
               >
                 <path
@@ -301,9 +328,11 @@ export function JsonFlow({
                   strokeWidth={highlighted ? 2.5 : 1.5}
                   strokeDasharray={e.type === "dashed" ? "6 5" : undefined}
                   markerEnd={
-                    highlighted
-                      ? "url(#jsonflow-arrow-hl)"
-                      : "url(#jsonflow-arrow)"
+                    undirected
+                      ? undefined
+                      : highlighted
+                        ? "url(#jsonflow-arrow-hl)"
+                        : "url(#jsonflow-arrow)"
                   }
                 />
                 {e.label && (
@@ -331,6 +360,7 @@ export function JsonFlow({
                   transform={`translate(${n.x},${n.y})`}
                   data-node-id={n.id}
                   data-selected={selected || undefined}
+                  data-has-subgraph={n.subgraph ? "true" : undefined}
                   data-custom-renderer={n.type}
                   onClick={(event) => handleNodeClick(n, event)}
                   role="button"

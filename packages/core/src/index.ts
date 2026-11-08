@@ -2,6 +2,7 @@ export type {
   BuiltinNodeType,
   Diagram,
   DiagramEdge,
+  DiagramGroup,
   DiagramNode,
   DiagramPort,
   Direction,
@@ -10,8 +11,10 @@ export type {
   LayoutResult,
   NodeType,
   Point,
+  PortKind,
   PortSide,
   PositionedEdge,
+  PositionedGroup,
   PositionedNode,
   PositionedPort,
   RoutingMode,
@@ -20,8 +23,8 @@ export type {
 
 export { JsonFlowValidationError, validateDiagram } from "./validate.js";
 export { layoutDiagram } from "./layout.js";
-export { exportDiagramJson, normalizeDiagram } from "./export.js";
-export { anyNodesOverlap, rectsOverlap, resolveNodeSize } from "./geometry.js";
+export { exportDiagramJson, normalizeDiagram, parseDiagram } from "./export.js";
+export { anyNodesOverlap, hasExplicitPosition, rectsOverlap, resolveNodeSize } from "./geometry.js";
 export { portPoint, attachPorts } from "./ports.js";
 export { stronglyConnectedComponents } from "./scc.js";
 export { routeEdges } from "./routing.js";

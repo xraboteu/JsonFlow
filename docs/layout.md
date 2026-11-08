@@ -35,3 +35,19 @@ Garanties :
 Priorité : `measuredSizes[id]` → `node.width/height` → défauts (150×64, cercle 72×72).
 
 Core ne mesure **jamais** le DOM.
+
+## Positions explicites
+
+Si aucun nœud n’a `x` et `y`, le layout automatique ci-dessus est inchangé.
+
+Si au moins un nœud a les deux coordonnées finies :
+
+- ce nœud reste à `(x, y)`, y compris en `RL` et `BT` (pas de miroir) ;
+- les nœuds sans position sont layoutés entre eux, puis décalés à droite du cadre des nœuds épinglés (`gap`, défaut 70) ;
+- un nœud épinglé n’est jamais poussé pour éviter un chevauchement.
+
+`layoutDiagram` ne réécrit pas le document. La persistance consiste à garder `x` et `y` dans le JSON.
+
+## Groupes
+
+Si `diagram.groups` est présent, le résultat contient `groups` : un cadre autour des nœuds membres et de leurs descendants. Le cadre ne déplace pas les nœuds. Un groupe vide n’a pas de cadre. Sans tableau `groups`, `node.group` ne produit aucun cadre.

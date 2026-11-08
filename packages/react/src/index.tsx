@@ -14,11 +14,12 @@ export type {
   EdgeRenderState,
 } from "./types.js";
 export { serializeSvgElement, exportSvgFromContainer } from "./exportSvg.js";
-export { exportDiagramJson, normalizeDiagram } from "@jsonflowjs/core";
+export { exportDiagramJson, normalizeDiagram, parseDiagram } from "@jsonflowjs/core";
 export type {
   Diagram,
   DiagramNode,
   DiagramEdge,
+  DiagramGroup,
   DiagramPort,
   Direction,
   NodeType,
@@ -26,5 +27,7 @@ export type {
   LayoutResult,
   PositionedNode,
   PositionedEdge,
+  PositionedGroup,
+  PortKind,
   PortSide,
 } from "@jsonflowjs/core";
