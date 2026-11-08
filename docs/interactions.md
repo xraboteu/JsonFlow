@@ -1,45 +1,36 @@
-# Interactions (React)
+# Interactions
 
-## Viewport
+Le détail de l'éditeur (déplacement, sélection multiple, rectangle, grille, historique, lecture seule) est dans [editor.md](editor.md). Les scénarios d'acceptation sont dans [specs/features/editor.feature](../specs/features/editor.feature).
 
 ```tsx
-const viewportRef = useRef<ViewportApi | null>(null);
+const editorRef = useRef<EditorApi | null>(null);
 
-<JsonFlow data={diagram} viewportRef={viewportRef} minZoom={0.2} maxZoom={4} />;
+<JsonFlow
+  data={diagram}
+  editorRef={editorRef}
+  showGrid
+  snapToGrid
+  onPositionsChange={(positions) => {
+    setDiagram(withNodePositions(diagram, positions));
+  }}
+/>;
 
-viewportRef.current?.zoomIn();
-viewportRef.current?.zoomOut();
-viewportRef.current?.panBy(20, 10);
-viewportRef.current?.fitView();
-viewportRef.current?.resetView();
+editorRef.current?.undo();
+editorRef.current?.fitView();
+editorRef.current?.resetView();
 ```
 
-- Molette : zoom
-- Glisser le fond : pan
-- Le zoom **ne recalcule pas** le layout
+- Molette : zoom autour du pointeur
+- Glisser le fond : panoramique
+- Shift + glisser le fond : sélection rectangulaire
+- Glisser un nœud : déplace la sélection
+- Le document `data` n'est jamais muté
+- Le zoom ne relance pas le layout
 
-## Sélection
+La sélection simple historique reste disponible :
 
 ```tsx
-// Non contrôlé
-<JsonFlow data={diagram} defaultSelectedNodeId="api" onSelectionChange={setId} />
-
-// Contrôlé
 <JsonFlow data={diagram} selectedNodeId={id} onSelectionChange={setId} />
 ```
 
-Les arêtes incidentes au nœud sélectionné sont surlignées (`data-highlighted`).
-
-Clic fond / `Escape` : désélection. Clavier `+` / `-` : zoom.
-
-Le JSON `data` n’est jamais muté.
-
-## Export
-
-```ts
-import { exportDiagramJson } from "@jsonflowjs/core";
-import { exportSvg } from "@jsonflowjs/react";
-
-exportDiagramJson(diagram);
-exportSvg(containerElement); // SVG autonome, sans <script>
-```
+`readOnly` empêche toute écriture de position. Échap efface la sélection. `+` et `-` changent le zoom.

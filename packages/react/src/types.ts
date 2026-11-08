@@ -7,6 +7,7 @@ import type {
 } from "react";
 import type {
   Diagram,
+  NodePositions,
   PositionedEdge,
   PositionedNode,
   PositionedPort,
@@ -21,6 +22,7 @@ export interface JsonFlowTheme {
   groupFill: string;
   selectionStroke?: string;
   highlightEdge?: string;
+  gridStroke?: string;
 }
 
 export const lightTheme: JsonFlowTheme = {
@@ -32,6 +34,7 @@ export const lightTheme: JsonFlowTheme = {
   groupFill: "#f8fafc",
   selectionStroke: "#2563eb",
   highlightEdge: "#2563eb",
+  gridStroke: "#e2e8f0",
 };
 
 export const darkTheme: JsonFlowTheme = {
@@ -43,6 +46,7 @@ export const darkTheme: JsonFlowTheme = {
   groupFill: "#1e293b",
   selectionStroke: "#38bdf8",
   highlightEdge: "#38bdf8",
+  gridStroke: "#334155",
 };
 
 export interface ViewportState {
@@ -59,6 +63,46 @@ export interface ViewportApi {
   resetView: () => void;
   getViewport: () => ViewportState;
   setViewport: (next: Partial<ViewportState>) => void;
+}
+
+export type PositionEditReason = "drag" | "nudge" | "undo" | "redo";
+
+export type ViewportChangeReason = "wheel" | "pan" | "api" | "keyboard";
+
+export type JsonFlowEvent =
+  | {
+      type: "selectionchange";
+      nodeIds: readonly string[];
+      primaryId: string | null;
+    }
+  | {
+      type: "positionscommit";
+      positions: NodePositions;
+      movedIds: readonly string[];
+      reason: PositionEditReason;
+    }
+  | {
+      type: "viewportchange";
+      viewport: ViewportState;
+      reason: ViewportChangeReason;
+    }
+  | {
+      type: "historychange";
+      canUndo: boolean;
+      canRedo: boolean;
+    };
+
+export interface EditorApi extends ViewportApi {
+  undo: () => void;
+  redo: () => void;
+  canUndo: () => boolean;
+  canRedo: () => boolean;
+  /** Absolute coordinates of the current layout. */
+  getPositions: () => NodePositions;
+  getSelection: () => readonly string[];
+  selectAll: () => void;
+  /** Moves the current selection by a world delta, in pixels. */
+  nudge: (dx: number, dy: number) => void;
 }
 
 export interface NodeRendererProps {
@@ -86,9 +130,14 @@ export interface JsonFlowProps {
   nodeRenderers?: Record<string, NodeRenderer>;
   /** Uncontrolled selection initial value. */
   defaultSelectedNodeId?: string | null;
-  /** Controlled selection. */
+  /** Controlled selection. Ignored when `selectedNodeIds` is set. */
   selectedNodeId?: string | null;
   onSelectionChange?: (nodeId: string | null) => void;
+  /** Controlled multi-selection. Takes precedence over `selectedNodeId`. */
+  selectedNodeIds?: readonly string[];
+  /** Uncontrolled multi-selection seed. */
+  defaultSelectedNodeIds?: readonly string[];
+  onSelectedNodeIdsChange?: (nodeIds: readonly string[]) => void;
   minZoom?: number;
   maxZoom?: number;
   zoomStep?: number;
@@ -96,6 +145,25 @@ export interface JsonFlowProps {
   onViewportChange?: (viewport: ViewportState) => void;
   /** Imperative handle registration. */
   viewportRef?: MutableRefObject<ViewportApi | null>;
+  /** Imperative editor handle. Same object also exposes the viewport API. */
+  editorRef?: MutableRefObject<EditorApi | null>;
+  /**
+   * Controlled absolute positions. Missing ids keep the laid-out coordinates.
+   * The map is not a delta.
+   */
+  positions?: NodePositions;
+  defaultPositions?: NodePositions;
+  onPositionsChange?: (
+    positions: NodePositions,
+    detail: { reason: PositionEditReason; movedIds: readonly string[] },
+  ) => void;
+  onEditorEvent?: (event: JsonFlowEvent) => void;
+  /** Blocks drag, nudge and undo. Selection and viewport stay available. */
+  readOnly?: boolean;
+  showGrid?: boolean;
+  snapToGrid?: boolean;
+  /** World-space grid step. Default 20. */
+  gridSize?: number;
   /** Measured sizes forwarded to Core layout (no DOM in Core). */
   measuredSizes?: Record<string, { width: number; height: number }>;
   routing?: "straight" | "orthogonal";

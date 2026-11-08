@@ -5,7 +5,7 @@
 | Package | Rôle |
 |---------|------|
 | `@jsonflowjs/core` | Modèle JSON, validation, graphe/SCC, layout, ports, routage, export JSON |
-| `@jsonflowjs/react` | Rendu SVG, custom nodes, viewport (zoom/pan/fit), sélection, export SVG |
+| `@jsonflowjs/react` | Rendu SVG, éditeur (déplacement, sélection, viewport, historique), export SVG |
 | `@jsonflowjs/playground` | Démo interactive + E2E Playwright |
 
 ## Principes
@@ -18,11 +18,13 @@
 ## Flux
 
 ```
-Diagram JSON → validateDiagram → layoutDiagram (SCC + couches + ports + routage)
+Diagram JSON → validateDiagram → layoutDiagram
                                       ↓
                                LayoutResult
                                       ↓
-                         JsonFlow (SVG + viewport + sélection)
+            positions locales (moveNodes, sans relancer le layout)
+                                      ↓
+                         JsonFlow (SVG + gestes + viewport + sélection)
 ```
 
 ## Frontière métier

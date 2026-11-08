@@ -4,6 +4,8 @@ import { exportDiagramJson, type Diagram } from "@jsonflowjs/core";
 import {
   exportSvg,
   JsonFlow,
+  withNodePositions,
+  type EditorApi,
   type NodeRendererProps,
   type ViewportApi,
 } from "@jsonflowjs/react";
@@ -259,9 +261,15 @@ function EntityNode({
 function App() {
   const [example, setExample] = useState<keyof typeof examples>("architecture");
   const [text, setText] = useState(JSON.stringify(examples.architecture, null, 2));
-  const [selected, setSelected] = useState<string | null>(null);
+  const [docRev, setDocRev] = useState(0);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [theme, setTheme] = useState<"light" | "dark">("light");
+  const [showGrid, setShowGrid] = useState(false);
+  const [snapToGrid, setSnapToGrid] = useState(false);
+  const [readOnly, setReadOnly] = useState(false);
+  const [history, setHistory] = useState({ canUndo: false, canRedo: false });
   const viewportRef = useRef<ViewportApi | null>(null);
+  const editorRef = useRef<EditorApi | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
 
   let data: Diagram | undefined;
@@ -297,7 +305,7 @@ function App() {
           JsonFlow Playground
         </h1>
         <p style={{ margin: 0, color: "#475569" }}>
-          v0.2 — custom nodes, ports, cycles, zoom/pan, export
+          Drag nodes, shift-drag to select, wheel to zoom. Positions are written back into the JSON.
         </p>
         <label>
           Example{" "}
@@ -308,7 +316,9 @@ function App() {
               const key = e.target.value as keyof typeof examples;
               setExample(key);
               setText(JSON.stringify(examples[key], null, 2));
-              setSelected(null);
+              setSelectedIds([]);
+              setDocRev((rev) => rev + 1);
+              setHistory({ canUndo: false, canRedo: false });
             }}
           >
             <option value="architecture">1. Architecture</option>
@@ -320,6 +330,21 @@ function App() {
           </select>
         </label>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+          <button type="button" onClick={() => editorRef.current?.undo()} disabled={!history.canUndo}>
+            Undo
+          </button>
+          <button type="button" onClick={() => editorRef.current?.redo()} disabled={!history.canRedo}>
+            Redo
+          </button>
+          <button type="button" aria-pressed={showGrid} onClick={() => setShowGrid((value) => !value)}>
+            Grid
+          </button>
+          <button type="button" aria-pressed={snapToGrid} onClick={() => setSnapToGrid((value) => !value)}>
+            Snap
+          </button>
+          <button type="button" aria-pressed={readOnly} onClick={() => setReadOnly((value) => !value)}>
+            Read-only
+          </button>
           <button type="button" onClick={() => viewportRef.current?.zoomIn()}>
             Zoom +
           </button>
@@ -369,11 +394,14 @@ function App() {
             Export SVG
           </button>
         </div>
-        <div aria-live="polite">Selection: {selected ?? "(none)"}</div>
+        <div aria-live="polite">Selection: {selectedIds.join(", ") || "(none)"}</div>
         <textarea
           aria-label="Diagram JSON"
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            setText(e.target.value);
+            setDocRev((rev) => rev + 1);
+          }}
           style={{
             width: "100%",
             flex: 1,
@@ -398,12 +426,25 @@ function App() {
       >
         {data && (
           <JsonFlow
+            key={`${example}-${docRev}`}
             data={data}
-            theme={theme === "dark" ? { background: "#0f172a" } : undefined}
+            theme={theme === "dark" ? { background: "#0f172a", nodeFill: "#1e293b", text: "#f8fafc" } : undefined}
             nodeRenderers={nodeRenderers}
-            selectedNodeId={selected}
-            onSelectionChange={setSelected}
+            selectedNodeIds={selectedIds}
+            onSelectedNodeIdsChange={(ids) => setSelectedIds([...ids])}
             viewportRef={viewportRef}
+            editorRef={editorRef}
+            readOnly={readOnly}
+            showGrid={showGrid}
+            snapToGrid={snapToGrid}
+            onPositionsChange={(next) => {
+              setText(JSON.stringify(withNodePositions(data, next), null, 2));
+            }}
+            onEditorEvent={(event) => {
+              if (event.type === "historychange") {
+                setHistory({ canUndo: event.canUndo, canRedo: event.canRedo });
+              }
+            }}
           />
         )}
       </section>
