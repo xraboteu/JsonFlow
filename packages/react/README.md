@@ -1,6 +1,6 @@
 # @jsonflowjs/react
 
-React SVG editor for JsonFlow: drag, multi-select, marquee, zoom, pan, grid, undo and read-only mode.
+React SVG editor for JsonFlow: drag, multi-select, marquee, port connections, zoom, pan, grid, undo and read-only mode.
 
 ```tsx
 import { useRef, useState } from "react";
@@ -39,4 +39,4 @@ export function Demo() {
 }
 ```
 
-See [docs/editor.md](../../docs/editor.md).
+See [docs/editor.md](../../docs/editor.md) and [docs/connections.md](../../docs/connections.md).

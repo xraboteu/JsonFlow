@@ -20,9 +20,12 @@ Le document reçu dans `data` n'est jamais muté. Pour garder un déplacement, l
 | Ctrl ou Cmd + Z | Annule |
 | Ctrl ou Cmd + Shift + Z, ou Ctrl + Y | Rétablit |
 | Ctrl ou Cmd + A | Sélectionne tout |
+| Glisser un port | Crée un lien vers le port relâché |
+| Glisser une poignée de lien | Reconnecte cette extrémité |
+| Suppr ou Retour arrière | Supprime le lien sélectionné |
 | Échap | Efface la sélection |
 
-`readOnly` bloque le déplacement, le clavier de déplacement et l'historique. La sélection, le zoom et le panoramique restent actifs.
+`readOnly` bloque le déplacement, le clavier de déplacement, l'édition des liens et l'historique. La sélection, le zoom et le panoramique restent actifs. Les ports restent affichés. `connections={false}` laisse le déplacement et retire la création, la reconnexion et la suppression de liens.
 
 `showGrid` dessine une grille dans le repère du diagramme. `snapToGrid` aligne le nœud sous le pointeur sur `gridSize` (20 par défaut) et applique le même décalage au reste de la sélection.
 
@@ -73,7 +76,7 @@ Sans `positions`, le composant garde les coordonnées. `onPositionsChange` reço
 
 `selectedNodeId` et `onSelectionChange` restent le mode simple, contrôlé quand `selectedNodeId` est fourni. `selectedNodeIds` a priorité et porte la sélection multiple. Le dernier id est le primaire (`data-selected`). Les arêtes incidentes à n'importe quel nœud sélectionné sont surlignées.
 
-`onEditorEvent` publie `selectionchange`, `positionscommit`, `viewportchange` et `historychange`.
+`onEditorEvent` publie `selectionchange`, `positionscommit`, `viewportchange`, `historychange`, `edgecreate`, `edgedelete`, `edgereconnect`, `connectionreject` et `graphchange`. Le détail des liens est dans [connections.md](connections.md). L'hôte enregistre le graphe sur `graphchange`.
 
 ## Viewport
 

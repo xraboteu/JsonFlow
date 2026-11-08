@@ -1,4 +1,4 @@
-import type { LayoutResult } from "@jsonflowjs/core";
+import type { LayoutResult, Point, RoutingMode } from "@jsonflowjs/core";
 
 export function pointsToPath(points: { x: number; y: number }[]): string {
   if (!points.length) return "";
@@ -10,12 +10,72 @@ export function cssEscape(value: string): string {
   return value.replace(/[^a-zA-Z0-9_-]/g, (char) => `\\${char}`);
 }
 
+/** Pulls an endpoint handle off the port, back along the first segment. */
+export function endpointHandle(points: Point[], end: "from" | "to"): Point {
+  const tip = end === "from" ? points[0] : points[points.length - 1];
+  const inner = end === "from" ? points[1] : points[points.length - 2];
+  if (!tip) return { x: 0, y: 0 };
+  if (!inner) return tip;
+  const dx = inner.x - tip.x;
+  const dy = inner.y - tip.y;
+  const length = Math.hypot(dx, dy);
+  if (length < 1) return tip;
+  const distance = Math.min(22, length * 0.45);
+  return { x: tip.x + (dx / length) * distance, y: tip.y + (dy / length) * distance };
+}
+
+export function connectionPreviewPoints(start: Point, end: Point, routing: RoutingMode): Point[] {
+  if (routing === "straight" || (start.x === end.x && start.y === end.y)) return [start, end];
+  if (Math.abs(end.x - start.x) >= Math.abs(end.y - start.y)) {
+    const midX = (start.x + end.x) / 2;
+    return [start, { x: midX, y: start.y }, { x: midX, y: end.y }, end];
+  }
+  const midY = (start.y + end.y) / 2;
+  return [start, { x: start.x, y: midY }, { x: end.x, y: midY }, end];
+}
+
+export function setConnectionPreview(
+  svg: SVGSVGElement,
+  points: Point[] | null,
+  valid: boolean | null,
+): void {
+  const path = svg.querySelector('[data-testid="jsonflow-connection-preview"]');
+  if (!(path instanceof SVGElement)) return;
+  if (!points) {
+    path.setAttribute("visibility", "hidden");
+    path.removeAttribute("d");
+    path.removeAttribute("data-valid");
+    return;
+  }
+  path.setAttribute("visibility", "visible");
+  path.setAttribute("d", pointsToPath(points));
+  path.setAttribute("stroke", valid === false ? "#b91c1c" : "#2563eb");
+  if (valid === null) path.removeAttribute("data-valid");
+  else path.setAttribute("data-valid", valid ? "true" : "false");
+}
+
+export function setHotPort(svg: SVGSVGElement, nodeId: string | null, portId: string | null): void {
+  svg.querySelectorAll("[data-port-hot]").forEach((element) => element.removeAttribute("data-port-hot"));
+  if (!nodeId || !portId) return;
+  svg
+    .querySelector(`[data-port-node="${cssEscape(nodeId)}"][data-port-id="${cssEscape(portId)}"]`)
+    ?.setAttribute("data-port-hot", "true");
+}
+
 export function syncGeometry(svg: SVGSVGElement, layout: LayoutResult): void {
   for (const edge of layout.edges) {
     const group = svg.querySelector(`[data-edge-id="${cssEscape(edge.id)}"]`);
     if (!group) continue;
-    const path = group.querySelector("path");
-    path?.setAttribute("d", pointsToPath(edge.points));
+    const d = pointsToPath(edge.points);
+    group.querySelectorAll("path").forEach((path) => path.setAttribute("d", d));
+    const from = endpointHandle(edge.points, "from");
+    const to = endpointHandle(edge.points, "to");
+    const fromHandle = group.querySelector('[data-edge-end="from"]');
+    const toHandle = group.querySelector('[data-edge-end="to"]');
+    fromHandle?.setAttribute("cx", String(from.x));
+    fromHandle?.setAttribute("cy", String(from.y));
+    toHandle?.setAttribute("cx", String(to.x));
+    toHandle?.setAttribute("cy", String(to.y));
     const label = group.querySelector("text");
     if (label && edge.points.length) {
       const start = edge.points[0];

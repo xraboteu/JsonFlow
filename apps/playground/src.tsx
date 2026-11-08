@@ -200,6 +200,67 @@ const examples: Record<string, Diagram> = {
       },
     ],
   },
+  connections: {
+    direction: "LR",
+    nodes: [
+      {
+        id: "source",
+        label: "Source",
+        type: "service",
+        x: 48,
+        y: 88,
+        width: 160,
+        height: 96,
+        ports: [
+          { id: "in", side: "left", position: 0.5, kind: "input", type: "event" },
+          { id: "out", side: "right", position: 0.35, kind: "output", type: "event" },
+          { id: "cmd", side: "right", position: 0.72, kind: "output", type: "command" },
+          { id: "top", side: "top", position: 0.5, kind: "bidirectional", type: "event" },
+          { id: "bottom", side: "bottom", position: 0.5, kind: "output", type: "event" },
+        ],
+      },
+      {
+        id: "router",
+        label: "Router",
+        type: "service",
+        x: 340,
+        y: 48,
+        width: 160,
+        height: 96,
+        ports: [
+          { id: "in", side: "left", position: 0.35, kind: "input", type: "event" },
+          { id: "cmd", side: "left", position: 0.72, kind: "input", type: "command" },
+          { id: "out", side: "right", position: 0.5, kind: "output", type: "event" },
+          { id: "top", side: "top", position: 0.5, kind: "input", type: "event" },
+          { id: "bottom", side: "bottom", position: 0.5, kind: "bidirectional", type: "event" },
+        ],
+      },
+      {
+        id: "sink",
+        label: "Sink",
+        type: "queue",
+        x: 340,
+        y: 220,
+        width: 160,
+        height: 72,
+        ports: [
+          { id: "in", side: "left", position: 0.5, kind: "input", type: "event" },
+          { id: "out", side: "top", position: 0.5, kind: "output", type: "event" },
+        ],
+      },
+    ],
+    edges: [
+      {
+        id: "src-router",
+        from: "source",
+        fromPort: "out",
+        to: "router",
+        toPort: "in",
+        label: "events",
+        style: { stroke: "#0f766e", strokeWidth: 2.25 },
+      },
+    ],
+  },
   large100: (() => {
     const nodes = Array.from({ length: 100 }, (_, i) => ({
       id: `n${i}`,
@@ -267,6 +328,8 @@ function App() {
   const [showGrid, setShowGrid] = useState(false);
   const [snapToGrid, setSnapToGrid] = useState(false);
   const [readOnly, setReadOnly] = useState(false);
+  const [allowCycles, setAllowCycles] = useState(true);
+  const [notice, setNotice] = useState("");
   const [history, setHistory] = useState({ canUndo: false, canRedo: false });
   const viewportRef = useRef<ViewportApi | null>(null);
   const editorRef = useRef<EditorApi | null>(null);
@@ -305,7 +368,7 @@ function App() {
           JsonFlow Playground
         </h1>
         <p style={{ margin: 0, color: "#475569" }}>
-          Drag nodes, shift-drag to select, wheel to zoom. Positions are written back into the JSON.
+          Drag a port to connect, a handle to reconnect, and press Delete to remove the selected link. Positions and links are written back into the JSON.
         </p>
         <label>
           Example{" "}
@@ -317,6 +380,7 @@ function App() {
               setExample(key);
               setText(JSON.stringify(examples[key], null, 2));
               setSelectedIds([]);
+              setNotice("");
               setDocRev((rev) => rev + 1);
               setHistory({ canUndo: false, canRedo: false });
             }}
@@ -326,7 +390,8 @@ function App() {
             <option value="ports">3. Ports & relations</option>
             <option value="cyclic">4. Cyclic graph</option>
             <option value="relational">5. Relational (opaque data)</option>
-            <option value="large100">6. 100 nodes</option>
+            <option value="connections">6. Interactive connections</option>
+            <option value="large100">7. 100 nodes</option>
           </select>
         </label>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
@@ -345,6 +410,14 @@ function App() {
           <button type="button" aria-pressed={readOnly} onClick={() => setReadOnly((value) => !value)}>
             Read-only
           </button>
+          <label style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+            <input
+              type="checkbox"
+              checked={allowCycles}
+              onChange={(event) => setAllowCycles(event.target.checked)}
+            />
+            Allow cycles
+          </label>
           <button type="button" onClick={() => viewportRef.current?.zoomIn()}>
             Zoom +
           </button>
@@ -395,6 +468,11 @@ function App() {
           </button>
         </div>
         <div aria-live="polite">Selection: {selectedIds.join(", ") || "(none)"}</div>
+        {notice ? (
+          <div aria-live="polite" style={{ color: "#b91c1c" }}>
+            {notice}
+          </div>
+        ) : null}
         <textarea
           aria-label="Diagram JSON"
           value={text}
@@ -437,12 +515,26 @@ function App() {
             readOnly={readOnly}
             showGrid={showGrid}
             snapToGrid={snapToGrid}
+            connectionPolicy={{ allowCycles }}
+            connectionRules={[
+              ({ fromPort, toPort }) => {
+                if (!fromPort?.type || !toPort?.type || fromPort.type === toPort.type) return true;
+                return `Incompatible port types: ${fromPort.type} and ${toPort.type}`;
+              },
+            ]}
             onPositionsChange={(next) => {
               setText(JSON.stringify(withNodePositions(data, next), null, 2));
             }}
             onEditorEvent={(event) => {
               if (event.type === "historychange") {
                 setHistory({ canUndo: event.canUndo, canRedo: event.canRedo });
+              }
+              if (event.type === "connectionreject") {
+                setNotice(event.issues.map((issue) => issue.message).join("; "));
+              }
+              if (event.type === "graphchange") {
+                setNotice("");
+                setText(JSON.stringify(event.diagram, null, 2));
               }
             }}
           />

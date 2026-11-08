@@ -1,6 +1,8 @@
 # @jsonflowjs/core
 
-JSON-first diagram model, validation, SCC-aware layout, ports and edge routing.
+JSON-first diagram model, validation, SCC-aware layout, ports, edge routing and connection rules.
+
+Interactive checks live in `validateConnection`, `connectNodes`, `disconnectNodes` and `reconnectNodes`. Host rules receive the nodes and their opaque `data`. See [docs/connections.md](../../docs/connections.md).
 
 ```ts
 import {

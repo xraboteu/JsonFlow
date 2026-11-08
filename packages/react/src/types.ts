@@ -6,11 +6,17 @@ import type {
   ReactNode,
 } from "react";
 import type {
+  ConnectionCandidate,
+  ConnectionIssue,
+  ConnectionPolicy,
+  ConnectionRule,
   Diagram,
+  DiagramEdge,
   NodePositions,
   PositionedEdge,
   PositionedNode,
   PositionedPort,
+  ReconnectPatch,
 } from "@jsonflowjs/core";
 
 export interface JsonFlowTheme {
@@ -90,6 +96,37 @@ export type JsonFlowEvent =
       type: "historychange";
       canUndo: boolean;
       canRedo: boolean;
+    }
+  | {
+      type: "edgecreate";
+      edge: DiagramEdge;
+      edges: readonly DiagramEdge[];
+    }
+  | {
+      type: "edgedelete";
+      edgeId: string;
+      edge: DiagramEdge;
+      edges: readonly DiagramEdge[];
+    }
+  | {
+      type: "edgereconnect";
+      edgeId: string;
+      previous: DiagramEdge;
+      edge: DiagramEdge;
+      endpoint: "from" | "to";
+      edges: readonly DiagramEdge[];
+    }
+  | {
+      type: "connectionreject";
+      draft: ConnectionCandidate;
+      issues: readonly ConnectionIssue[];
+      endpoint?: "from" | "to";
+    }
+  | {
+      type: "graphchange";
+      reason: "create" | "delete" | "reconnect" | "undo" | "redo";
+      edges: readonly DiagramEdge[];
+      diagram: Diagram;
     };
 
 export interface EditorApi extends ViewportApi {
@@ -103,6 +140,14 @@ export interface EditorApi extends ViewportApi {
   selectAll: () => void;
   /** Moves the current selection by a world delta, in pixels. */
   nudge: (dx: number, dy: number) => void;
+  /** Edges currently shown, including edits the host has not written back yet. */
+  getEdges: () => readonly DiagramEdge[];
+  /** Validates and appends a connection. Returns false when it is rejected. */
+  connect: (edge: ConnectionCandidate) => boolean;
+  /** Removes a connection by id. Returns false when the id is unknown or editing is blocked. */
+  disconnect: (edgeId: string) => boolean;
+  /** Moves one end of a connection. Returns false when the result is rejected. */
+  reconnect: (edgeId: string, patch: ReconnectPatch) => boolean;
 }
 
 export interface NodeRendererProps {
@@ -168,6 +213,17 @@ export interface JsonFlowProps {
   measuredSizes?: Record<string, { width: number; height: number }>;
   routing?: "straight" | "orthogonal";
   onKeyDown?: (event: KeyboardEvent<SVGSVGElement>) => void;
+  /**
+   * Port drag, reconnect and delete. Default true.
+   * `readOnly` disables them as well. Ports stay visible either way.
+   */
+  connections?: boolean;
+  /** Structural rules. Business rules belong in `connectionRules`. */
+  connectionPolicy?: ConnectionPolicy;
+  /** Host predicates. They run after the structural checks succeed. */
+  connectionRules?: readonly ConnectionRule[];
+  /** New gestures create directed edges. Default true. An explicit `directed` on `connect` wins. */
+  connectionDirected?: boolean;
 }
 
 export interface EdgeRenderState {

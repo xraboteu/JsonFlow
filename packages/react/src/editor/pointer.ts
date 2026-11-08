@@ -1,4 +1,11 @@
-import { moveNodes, type Diagram, type LayoutResult, type NodePositions, type RoutingMode } from "@jsonflowjs/core";
+import {
+  moveNodes,
+  type Diagram,
+  type LayoutResult,
+  type NodePositions,
+  type Point,
+  type RoutingMode,
+} from "@jsonflowjs/core";
 import type { ViewportState } from "../types.js";
 import { clientToWorld } from "./coordinates.js";
 import { clearNodeOffsets, setMarquee, setNodeOffsets, syncGeometry } from "./preview.js";
@@ -33,6 +40,25 @@ export type DragSession =
       movingIds: string[];
       primaryId: string;
       selectionAtStart: readonly string[];
+    })
+  | (DragSessionBase & {
+      kind: "connect";
+      fromNodeId: string;
+      fromPortId: string;
+      origin: Point;
+    })
+  | (DragSessionBase & {
+      kind: "reconnect";
+      edgeId: string;
+      endpoint: "from" | "to";
+      fixedNodeId: string;
+      fixedPortId?: string;
+      fixedPoint: Point;
+      directed?: boolean;
+    })
+  | (DragSessionBase & {
+      kind: "edge";
+      edgeId: string;
     });
 
 export interface PointerBag {
@@ -49,8 +75,18 @@ export interface PointerLike {
   target: EventTarget | null;
 }
 
+export interface ConnectionDraft {
+  from: string;
+  to: string;
+  fromPort?: string;
+  toPort?: string;
+  directed?: boolean;
+}
+
 export interface EditorRuntime {
   readOnly: boolean;
+  connectionsEnabled: boolean;
+  directedConnections: boolean;
   snapToGrid: boolean;
   gridSize: number;
   routing: RoutingMode;
@@ -64,6 +100,46 @@ export interface EditorRuntime {
   commitSelection: (ids: readonly string[]) => void;
   commitViewport: (next: ViewportState) => void;
   previewViewport: (next: ViewportState) => void;
+  portPoint: (nodeId: string, portId: string) => Point | null;
+  edgeEnd: (
+    edgeId: string,
+    end: "from" | "to",
+  ) => { nodeId: string; portId?: string; point: Point; directed?: boolean } | null;
+  draftIsValid: (draft: ConnectionDraft, ignoreEdgeId?: string) => boolean;
+  commitConnect: (draft: { from: string; to: string; fromPort: string; toPort: string }) => void;
+  commitReconnect: (edgeId: string, endpoint: "from" | "to", nodeId: string, portId: string) => void;
+  selectEdge: (edgeId: string | null) => void;
+  showConnectionPreview: (
+    from: Point,
+    to: Point,
+    valid: boolean | null,
+    hot: { nodeId: string; portId: string } | null,
+  ) => void;
+  hideConnectionPreview: () => void;
+}
+
+export function portAt(target: EventTarget | null): { nodeId: string; portId: string } | null {
+  if (!(target instanceof Element)) return null;
+  const port = target.closest("[data-port-id]");
+  if (!port) return null;
+  const portId = port.getAttribute("data-port-id");
+  const nodeId =
+    port.getAttribute("data-port-node") ?? port.closest("[data-node-id]")?.getAttribute("data-node-id");
+  if (!portId || !nodeId) return null;
+  return { nodeId, portId };
+}
+
+export function edgeAt(target: EventTarget | null): { edgeId: string; end: "from" | "to" | null } | null {
+  if (!(target instanceof Element)) return null;
+  const endElement = target.closest("[data-edge-end]");
+  if (endElement) {
+    const edgeId = endElement.closest("[data-edge-id]")?.getAttribute("data-edge-id");
+    const end = endElement.getAttribute("data-edge-end");
+    if (edgeId && (end === "from" || end === "to")) return { edgeId, end };
+  }
+  const edgeId = target.closest("[data-edge-id]")?.getAttribute("data-edge-id");
+  if (!edgeId) return null;
+  return { edgeId, end: null };
 }
 
 function nodeIdFromTarget(target: EventTarget | null): string | null {
@@ -82,6 +158,10 @@ function screenDistance(session: DragSession, event: PointerLike): number {
   return Math.hypot(event.clientX - session.startClientX, event.clientY - session.startClientY);
 }
 
+function focusSvg(runtime: EditorRuntime) {
+  runtime.getSvg()?.focus();
+}
+
 export function handlePointerDown(bag: PointerBag, runtime: EditorRuntime, event: PointerLike): void {
   if (event.button !== 0 && event.button !== 1) return;
   if (bag.session) return;
@@ -92,6 +172,46 @@ export function handlePointerDown(bag: PointerBag, runtime: EditorRuntime, event
     startClientY: event.clientY,
     moved: false,
   };
+
+  if (event.button === 0 && runtime.connectionsEnabled) {
+    const port = portAt(event.target);
+    if (port) {
+      const origin = runtime.portPoint(port.nodeId, port.portId);
+      if (!origin) return;
+      focusSvg(runtime);
+      bag.session = {
+        ...base,
+        kind: "connect",
+        fromNodeId: port.nodeId,
+        fromPortId: port.portId,
+        origin,
+      };
+      return;
+    }
+    const edge = edgeAt(event.target);
+    if (edge?.end) {
+      const fixedEnd = edge.end === "from" ? "to" : "from";
+      const anchor = runtime.edgeEnd(edge.edgeId, fixedEnd);
+      if (!anchor) return;
+      focusSvg(runtime);
+      bag.session = {
+        ...base,
+        kind: "reconnect",
+        edgeId: edge.edgeId,
+        endpoint: edge.end,
+        fixedNodeId: anchor.nodeId,
+        fixedPortId: anchor.portId,
+        fixedPoint: anchor.point,
+        directed: anchor.directed,
+      };
+      return;
+    }
+    if (edge) {
+      focusSvg(runtime);
+      bag.session = { ...base, kind: "edge", edgeId: edge.edgeId };
+      return;
+    }
+  }
 
   if (event.button === 0 && nodeId && !runtime.readOnly && !event.shiftKey) {
     const world = worldFrom(runtime, event);
@@ -126,6 +246,48 @@ export function handlePointerDown(bag: PointerBag, runtime: EditorRuntime, event
   };
 }
 
+function previewConnection(runtime: EditorRuntime, session: DragSession, event: PointerLike): void {
+  if (session.kind !== "connect" && session.kind !== "reconnect") return;
+  const world = worldFrom(runtime, event);
+  if (!world) return;
+  const hot = portAt(event.target);
+  const origin = session.kind === "connect" ? session.origin : session.fixedPoint;
+  let valid: boolean | null = null;
+  if (hot) {
+    const directed = session.kind === "connect"
+      ? runtime.directedConnections
+        ? undefined
+        : false
+      : session.directed;
+    const draft =
+      session.kind === "connect"
+        ? {
+            from: session.fromNodeId,
+            fromPort: session.fromPortId,
+            to: hot.nodeId,
+            toPort: hot.portId,
+            directed,
+          }
+        : session.endpoint === "from"
+          ? {
+              from: hot.nodeId,
+              fromPort: hot.portId,
+              to: session.fixedNodeId,
+              toPort: session.fixedPortId,
+              directed: session.directed,
+            }
+          : {
+              from: session.fixedNodeId,
+              fromPort: session.fixedPortId,
+              to: hot.nodeId,
+              toPort: hot.portId,
+              directed: session.directed,
+            };
+    valid = runtime.draftIsValid(draft, session.kind === "reconnect" ? session.edgeId : undefined);
+  }
+  runtime.showConnectionPreview(origin, world, valid, hot);
+}
+
 export function handlePointerMove(bag: PointerBag, runtime: EditorRuntime, event: PointerLike): void {
   const session = bag.session;
   if (!session || session.pointerId !== event.pointerId) return;
@@ -140,6 +302,18 @@ export function handlePointerMove(bag: PointerBag, runtime: EditorRuntime, event
       tx: session.originTx + (event.clientX - session.startClientX),
       ty: session.originTy + (event.clientY - session.startClientY),
     });
+    return;
+  }
+
+  if (session.kind === "edge") {
+    if (distance >= NODE_DRAG_THRESHOLD) session.moved = true;
+    return;
+  }
+
+  if (session.kind === "connect" || session.kind === "reconnect") {
+    if (distance < NODE_DRAG_THRESHOLD && !session.moved) return;
+    session.moved = true;
+    previewConnection(runtime, session, event);
     return;
   }
 
@@ -188,6 +362,30 @@ export function handlePointerUp(bag: PointerBag, runtime: EditorRuntime, event: 
         ty: session.originTy + (event.clientY - session.startClientY),
       });
     }
+    return;
+  }
+
+  if (session.kind === "connect" || session.kind === "reconnect" || session.kind === "edge") {
+    runtime.hideConnectionPreview();
+    if (session.moved) bag.suppressClick = true;
+    if (session.kind === "edge") {
+      if (!session.moved) runtime.selectEdge(session.edgeId);
+      return;
+    }
+    if (!session.moved) return;
+    const hot = portAt(event.target);
+    if (!hot) return;
+    if (session.kind === "connect") {
+      if (hot.nodeId === session.fromNodeId && hot.portId === session.fromPortId) return;
+      runtime.commitConnect({
+        from: session.fromNodeId,
+        fromPort: session.fromPortId,
+        to: hot.nodeId,
+        toPort: hot.portId,
+      });
+      return;
+    }
+    runtime.commitReconnect(session.edgeId, session.endpoint, hot.nodeId, hot.portId);
     return;
   }
 
