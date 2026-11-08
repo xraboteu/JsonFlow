@@ -148,6 +148,11 @@ export interface EditorApi extends ViewportApi {
   disconnect: (edgeId: string) => boolean;
   /** Moves one end of a connection. Returns false when the result is rejected. */
   reconnect: (edgeId: string, patch: ReconnectPatch) => boolean;
+  /**
+   * Serializes the whole diagram, including geometry outside the current view.
+   * `exportSvg(element)` only snapshots what is currently mounted.
+   */
+  exportSvg: () => string;
 }
 
 export interface NodeRendererProps {
@@ -224,6 +229,11 @@ export interface JsonFlowProps {
   connectionRules?: readonly ConnectionRule[];
   /** New gestures create directed edges. Default true. An explicit `directed` on `connect` wins. */
   connectionDirected?: boolean;
+  /**
+   * Called when the diagram cannot be laid out.
+   * When omitted, the same error is thrown during render.
+   */
+  onError?: (error: Error) => void;
 }
 
 export interface EdgeRenderState {

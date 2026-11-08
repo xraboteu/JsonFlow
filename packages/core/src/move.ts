@@ -38,17 +38,22 @@ export function moveNodes(
   routing: RoutingMode = "orthogonal",
 ): LayoutResult {
   let changed = false;
+  const moved = new Set<string>();
   const nodes = layout.nodes.map((node) => {
     const next = positions[node.id];
     if (!next || !Number.isFinite(next.x) || !Number.isFinite(next.y)) return node;
     if (next.x === node.x && next.y === node.y) return node;
     changed = true;
-    const moved = { ...node, x: next.x, y: next.y };
-    return { ...moved, ports: attachPorts(moved) };
+    moved.add(node.id);
+    const shifted = { ...node, x: next.x, y: next.y };
+    return { ...shifted, ports: attachPorts(shifted) };
   });
   if (!changed) return layout;
 
-  const edges = routeEdges(nodes, diagram.edges, routing);
+  const edges = routeEdges(nodes, diagram.edges, routing, {
+    previous: layout.edges,
+    moved,
+  });
   let maxX = 0;
   let maxY = 0;
   for (const node of nodes) {

@@ -71,8 +71,6 @@ function layoutAutomatic(
   diagram: Diagram,
   options: LayoutOptions = {},
 ): LayoutResult {
-  validateDiagram(diagram);
-
   const direction = diagram.direction ?? "LR";
   const gap = options.gap ?? 70;
   const nodeGap = options.nodeGap ?? gap;
@@ -143,23 +141,19 @@ function layoutAutomatic(
     });
   }
 
-  // Resolve residual overlaps by pushing down/right (deterministic)
+  // Stable paint order. The repair below only runs when a pair actually collides.
   positioned.sort((a, b) => a.y - b.y || a.x - b.x || a.id.localeCompare(b.id));
-  for (let i = 0; i < positioned.length; i++) {
-    for (let j = 0; j < i; j++) {
-      const a = positioned[i];
-      const b = positioned[j];
-      if (
-        !(
-          a.x + a.width + 0 <= b.x ||
-          b.x + b.width + 0 <= a.x ||
-          a.y + a.height + 0 <= b.y ||
-          b.y + b.height + 0 <= a.y
-        )
-      ) {
-        // Push a below b
-        a.y = b.y + b.height + nodeGap;
-        a.ports = attachPorts(a);
+  let recheckOverlap = false;
+  if (anyNodesOverlap(positioned)) {
+    recheckOverlap = true;
+    for (let i = 0; i < positioned.length; i++) {
+      for (let j = 0; j < i; j++) {
+        const a = positioned[i];
+        const b = positioned[j];
+        if (rectsOverlap(a, b)) {
+          a.y = b.y + b.height + nodeGap;
+          a.ports = attachPorts(a);
+        }
       }
     }
   }
@@ -198,8 +192,8 @@ function layoutAutomatic(
 
   const edges = routeEdges(positioned, diagram.edges, routing);
 
-  // Debug assertion aid for tests — layout guarantees no overlap
-  if (anyNodesOverlap(positioned)) {
+  // Mirroring preserves a clean layout. Recheck only after a collision repair.
+  if (recheckOverlap && anyNodesOverlap(positioned)) {
     // Final pass: stack remaining overlaps vertically
     positioned.sort((a, b) => a.id.localeCompare(b.id));
     let y = padding;

@@ -24,6 +24,23 @@ const BUDGET_MS: Record<number, number> = {
   500: 2000,
 };
 
+function chainDiagram(n: number): Diagram {
+  return {
+    direction: "LR",
+    nodes: Array.from({ length: n }, (_, i) => ({
+      id: `c${i}`,
+      label: `C${i}`,
+      width: 80,
+      height: 40,
+    })),
+    edges: Array.from({ length: n - 1 }, (_, i) => ({
+      id: `ce${i}`,
+      from: `c${i}`,
+      to: `c${i + 1}`,
+    })),
+  };
+}
+
 describe("ATDD performance (separated from functional)", () => {
   it.each([100, 500] as const)("%i nodes validate+layout under budget", (n) => {
     const d = generateDiagram(n);
@@ -45,5 +62,13 @@ describe("ATDD performance (separated from functional)", () => {
     } else {
       expect(anyNodesOverlap(r.nodes.slice(0, 80))).toBe(false);
     }
+  });
+
+  it("keeps a long chain under the layout budget", () => {
+    const started = performance.now();
+    const laidOut = layoutDiagram(chainDiagram(4000));
+    const elapsed = performance.now() - started;
+    expect(laidOut.nodes).toHaveLength(4000);
+    expect(elapsed).toBeLessThan(1000);
   });
 });

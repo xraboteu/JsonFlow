@@ -1,0 +1,237 @@
+{
+  "label": "after",
+  "capturedAt": "2026-11-08T21:39:27.908Z",
+  "runtime": {
+    "node": "v24.17.0",
+    "platform": "win32",
+    "arch": "x64",
+    "gcExposed": false
+  },
+  "scenario": {
+    "direction": "LR",
+    "edgeFactor": 1.2,
+    "viewport": {
+      "width": 800,
+      "height": 600
+    },
+    "notes": [
+      "Times are medians after one warmup, in milliseconds.",
+      "loadMs is parseDiagram of a JSON payload (parse + validate + normalize).",
+      "layoutMs includes validation, SCC, placement, overlap resolution and routing.",
+      "dragComputeMs is one moveNodes of a single node, without DOM.",
+      "React times run in jsdom: they measure reconciliation, not browser paint.",
+      "clientWidth/clientHeight are stubbed to 800×600 so viewport-aware code can run.",
+      "Chain diagnostics use a pure DAG and are not the official scenario."
+    ]
+  },
+  "results": [
+    {
+      "nodes": 100,
+      "edges": 120,
+      "samples": {
+        "layout": 3,
+        "chain": 3
+      },
+      "loadMs": 0.36230000000000473,
+      "validateMs": 0.07780000000002474,
+      "layoutMs": 0.7925000000000182,
+      "dragComputeMs": 0.06389999999987594,
+      "heapRetainedBytes": 770656,
+      "overlapAfterLayout": false,
+      "diagnostics": {
+        "sccMs": 0.08969999999999345,
+        "levelsMs": 0.02289999999993597,
+        "routeMs": 0.0785000000000764,
+        "overlapScanMs": 0.11140000000000327,
+        "chainLayoutMs": 0.6548999999999978,
+        "chainSccMs": 0.07320000000004256
+      },
+      "react": {
+        "renderMs": 125.87149999999997,
+        "domElements": 1010,
+        "mountedNodes": 100,
+        "mountedEdges": 120,
+        "heapRetainedBytes": 24816184,
+        "zoom": {
+          "frames": 20,
+          "firstMs": 4.614399999999932,
+          "medianMs": 1.411450000000059,
+          "commits": 20,
+          "actualMs": 13.141599999999016
+        },
+        "pan": {
+          "frames": 20,
+          "firstMs": 0.5630000000001019,
+          "medianMs": 0.07714999999996053,
+          "commits": 0,
+          "actualMs": 0
+        },
+        "drag": {
+          "frames": 12,
+          "firstMs": 4.352900000000091,
+          "medianMs": 0.5904500000000326,
+          "commits": 0,
+          "actualMs": 0
+        },
+        "selectionActualMs": 6.361300000000256,
+        "selectionCommits": 1
+      }
+    },
+    {
+      "nodes": 500,
+      "edges": 600,
+      "samples": {
+        "layout": 3,
+        "chain": 3
+      },
+      "loadMs": 1.0641000000000531,
+      "validateMs": 0.1955000000000382,
+      "layoutMs": 1.3584000000000742,
+      "dragComputeMs": 0.15949999999998,
+      "heapRetainedBytes": 2776080,
+      "overlapAfterLayout": false,
+      "diagnostics": {
+        "sccMs": 0.33390000000008513,
+        "levelsMs": 0.05180000000018481,
+        "routeMs": 0.2507999999997992,
+        "overlapScanMs": 0.18380000000001928,
+        "chainLayoutMs": 1.7960000000000491,
+        "chainSccMs": 0.2297000000000935
+      },
+      "react": {
+        "renderMs": 21.040399999999863,
+        "domElements": 172,
+        "mountedNodes": 18,
+        "mountedEdges": 18,
+        "heapRetainedBytes": 6736976,
+        "zoom": {
+          "frames": 16,
+          "firstMs": 2.1505999999999403,
+          "medianMs": 1.1069499999998698,
+          "commits": 16,
+          "actualMs": 13.745299999999133
+        },
+        "pan": {
+          "frames": 16,
+          "firstMs": 0.24530000000004293,
+          "medianMs": 0.06134999999994761,
+          "commits": 0,
+          "actualMs": 0
+        },
+        "drag": {
+          "frames": 8,
+          "firstMs": 1.8362999999999374,
+          "medianMs": 0.6404499999999871,
+          "commits": 0,
+          "actualMs": 0
+        },
+        "selectionActualMs": 1.464799999998604,
+        "selectionCommits": 1
+      }
+    },
+    {
+      "nodes": 1000,
+      "edges": 1200,
+      "samples": {
+        "layout": 2,
+        "chain": 2
+      },
+      "loadMs": 1.5555000000001655,
+      "validateMs": 0.3557500000000573,
+      "layoutMs": 2.3542999999999665,
+      "dragComputeMs": 0.4625499999999647,
+      "heapRetainedBytes": 4828360,
+      "overlapAfterLayout": false,
+      "diagnostics": {
+        "sccMs": 0.7950000000000728,
+        "levelsMs": 0.12560000000007676,
+        "routeMs": 0.4962000000000444,
+        "overlapScanMs": 0.4825500000000602,
+        "chainLayoutMs": 4.391899999999964,
+        "chainSccMs": 0.5721499999999651
+      },
+      "react": {
+        "renderMs": 19.412599999999884,
+        "domElements": 172,
+        "mountedNodes": 18,
+        "mountedEdges": 18,
+        "heapRetainedBytes": 9138648,
+        "zoom": {
+          "frames": 12,
+          "firstMs": 1.853399999999965,
+          "medianMs": 1.0953999999999269,
+          "commits": 12,
+          "actualMs": 10.2654
+        },
+        "pan": {
+          "frames": 12,
+          "firstMs": 0.17429999999990287,
+          "medianMs": 0.06295000000000073,
+          "commits": 0,
+          "actualMs": 0
+        },
+        "drag": {
+          "frames": 4,
+          "firstMs": 3.2655999999999494,
+          "medianMs": 0.9964499999998679,
+          "commits": 0,
+          "actualMs": 0
+        },
+        "selectionActualMs": 1.5271999999995387,
+        "selectionCommits": 1
+      }
+    },
+    {
+      "nodes": 5000,
+      "edges": 6000,
+      "samples": {
+        "layout": 2,
+        "chain": 2
+      },
+      "loadMs": 9.87889999999993,
+      "validateMs": 2.0989999999999327,
+      "layoutMs": 14.458499999999958,
+      "dragComputeMs": 3.419349999999895,
+      "heapRetainedBytes": 22411048,
+      "overlapAfterLayout": false,
+      "diagnostics": {
+        "sccMs": 4.987449999999967,
+        "levelsMs": 0.9330500000000939,
+        "routeMs": 5.8428499999999985,
+        "overlapScanMs": 1.844449999999938,
+        "chainLayoutMs": 17.008950000000027,
+        "chainSccMs": 2.3834499999999252
+      },
+      "react": {
+        "renderMs": 32.89559999999983,
+        "domElements": 172,
+        "mountedNodes": 18,
+        "mountedEdges": 18,
+        "heapRetainedBytes": 30454472,
+        "zoom": {
+          "frames": 8,
+          "firstMs": 2.476799999999912,
+          "medianMs": 2.0172999999999774,
+          "commits": 8,
+          "actualMs": 11.748600000000124
+        },
+        "pan": {
+          "frames": 8,
+          "firstMs": 0.17290000000002692,
+          "medianMs": 0.05644999999992706,
+          "commits": 0,
+          "actualMs": 0
+        },
+        "drag": {
+          "frames": 2,
+          "firstMs": 3.7541000000001077,
+          "medianMs": 3.6434000000000424,
+          "commits": 0,
+          "actualMs": 0
+        },
+        "selectionActualMs": 1.4633000000001175,
+        "selectionCommits": 1
+      }
+    }
+  ]
+}

@@ -92,9 +92,16 @@ function collectDiagram(
     );
   }
 
+  const nodesById = new Map<string, DiagramNode>();
+  for (const node of nodes) {
+    if (node && typeof node.id === "string" && node.id && !nodesById.has(node.id)) {
+      nodesById.set(node.id, node);
+    }
+  }
+
   const edgeIds = new Set<string>();
   for (const [i, e] of (d.edges as DiagramEdge[]).entries()) {
-    issues.push(...collectEdge(e, i, path, ids, nodes, edgeIds));
+    issues.push(...collectEdge(e, i, path, ids, nodesById, edgeIds));
   }
 
   return issues;
@@ -276,7 +283,7 @@ function collectEdge(
   i: number,
   path: string,
   ids: Set<string>,
-  nodes: DiagramNode[],
+  nodes: Map<string, DiagramNode>,
   edgeIds: Set<string>,
 ): string[] {
   const issues: string[] = [];
@@ -317,8 +324,8 @@ function collectEdge(
     issues.push(at(`edges[${i}].data must be a plain object when provided`));
   }
 
-  const fromNode = nodes.find((n) => n?.id === e.from);
-  const toNode = nodes.find((n) => n?.id === e.to);
+  const fromNode = typeof e.from === "string" ? nodes.get(e.from) : undefined;
+  const toNode = typeof e.to === "string" ? nodes.get(e.to) : undefined;
   const directed = e.directed !== false;
   issues.push(
     ...checkPortRef(e.fromPort, i, "fromPort", fromNode, e.from, path, directed, "output"),

@@ -62,9 +62,31 @@ export function setHotPort(svg: SVGSVGElement, nodeId: string | null, portId: st
     ?.setAttribute("data-port-hot", "true");
 }
 
-export function syncGeometry(svg: SVGSVGElement, layout: LayoutResult): void {
+const edgeIndexCache = new WeakMap<SVGSVGElement, { token: string; map: Map<string, Element> }>();
+
+function edgeElements(svg: SVGSVGElement): Map<string, Element> {
+  const token = svg.getAttribute("data-geometry-token") ?? "";
+  const cached = edgeIndexCache.get(svg);
+  if (cached && cached.token === token) return cached.map;
+  const map = new Map<string, Element>();
+  for (const element of svg.querySelectorAll("[data-edge-id]")) {
+    const id = element.getAttribute("data-edge-id");
+    if (id) map.set(id, element);
+  }
+  edgeIndexCache.set(svg, { token, map });
+  return map;
+}
+
+export function syncGeometry(
+  svg: SVGSVGElement,
+  layout: LayoutResult,
+  affectedNodeIds?: readonly string[],
+): void {
+  const affected = affectedNodeIds ? new Set(affectedNodeIds) : null;
+  const index = edgeElements(svg);
   for (const edge of layout.edges) {
-    const group = svg.querySelector(`[data-edge-id="${cssEscape(edge.id)}"]`);
+    if (affected && !affected.has(edge.from) && !affected.has(edge.to)) continue;
+    const group = index.get(edge.id);
     if (!group) continue;
     const d = pointsToPath(edge.points);
     group.querySelectorAll("path").forEach((path) => path.setAttribute("d", d));

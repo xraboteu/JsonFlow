@@ -80,6 +80,8 @@ Sans `positions`, le composant garde les coordonnées. `onPositionsChange` reço
 
 ## Viewport
 
-`viewportRef` et `editorRef` exposent `zoomIn`, `zoomOut`, `panBy`, `fitView`, `resetView`, `getViewport` et `setViewport`. `editorRef` ajoute `undo`, `redo`, `canUndo`, `canRedo`, `getPositions`, `getSelection`, `selectAll` et `nudge`.
+`viewportRef` et `editorRef` reçoivent le même objet. Il expose `zoomIn`, `zoomOut`, `panBy`, `fitView`, `resetView`, `getViewport` et `setViewport`. `editorRef` ajoute `undo`, `redo`, `canUndo`, `canRedo`, `getPositions`, `getSelection`, `selectAll`, `nudge`, `getEdges`, `connect`, `disconnect`, `reconnect` et `exportSvg`.
 
 Le panoramique au pointeur notifie `onViewportChange` au relâchement. `panBy`, la molette et les raccourcis notifient tout de suite. `getViewport()` reste à jour pendant le geste. Le zoom ne relance pas le layout.
+
+Le SVG est le seul arrêt de tabulation. Les flèches agissent sur la sélection déjà active. Au-delà de 200 nœuds, le DOM ne contient que la fenêtre visible et une marge : `exportSvg()` sur l'API éditeur sérialise tout le graphe, alors que `exportSvg(element)` n'exporte que les éléments montés. Le détail des props, types et événements est dans [api.md](api.md). Les mesures sont dans [performance/report.md](performance/report.md).

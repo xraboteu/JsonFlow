@@ -13,10 +13,54 @@ export function rectsOverlap(
   );
 }
 
-export function anyNodesOverlap(nodes: PositionedNode[], gap = 0): boolean {
+function anyNodesOverlapBrute(nodes: PositionedNode[], gap: number): boolean {
   for (let i = 0; i < nodes.length; i++) {
     for (let j = i + 1; j < nodes.length; j++) {
       if (rectsOverlap(nodes[i], nodes[j], gap)) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Exact overlap test. Small sets stay on the direct double loop.
+ * Larger sets use a uniform grid so non-overlapping layouts stay near-linear.
+ */
+export function anyNodesOverlap(nodes: PositionedNode[], gap = 0): boolean {
+  const count = nodes.length;
+  if (count < 2) return false;
+  if (count <= 48) return anyNodesOverlapBrute(nodes, gap);
+
+  let cell = 1;
+  for (const node of nodes) {
+    cell = Math.max(cell, node.width + gap, node.height + gap);
+  }
+  const grid = new Map<string, number[]>();
+  for (let index = 0; index < count; index++) {
+    const node = nodes[index];
+    const x0 = Math.floor(node.x / cell);
+    const y0 = Math.floor(node.y / cell);
+    const x1 = Math.floor((node.x + node.width + gap) / cell);
+    const y1 = Math.floor((node.y + node.height + gap) / cell);
+    const seen = new Set<number>();
+    for (let cx = x0; cx <= x1; cx++) {
+      for (let cy = y0; cy <= y1; cy++) {
+        const bucket = grid.get(`${cx}:${cy}`);
+        if (!bucket) continue;
+        for (const other of bucket) {
+          if (seen.has(other)) continue;
+          seen.add(other);
+          if (rectsOverlap(node, nodes[other], gap)) return true;
+        }
+      }
+    }
+    for (let cx = x0; cx <= x1; cx++) {
+      for (let cy = y0; cy <= y1; cy++) {
+        const key = `${cx}:${cy}`;
+        const bucket = grid.get(key);
+        if (bucket) bucket.push(index);
+        else grid.set(key, [index]);
+      }
     }
   }
   return false;

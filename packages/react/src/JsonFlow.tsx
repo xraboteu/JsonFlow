@@ -2,12 +2,14 @@ import React, {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type KeyboardEvent,
   type MouseEvent as ReactMouseEvent,
 } from "react";
+import { flushSync } from "react-dom";
 import {
   connectNodes,
   disconnectNodes,
@@ -21,11 +23,12 @@ import {
   type Diagram,
   type DiagramEdge,
   type NodePositions,
+  type LayoutResult,
   type Point,
   type ReconnectPatch,
   type RoutingMode,
 } from "@jsonflowjs/core";
-import { contentBox, zoomAt } from "./editor/coordinates.js";
+import { contentBox, windowContains, worldWindow, zoomAt, type WorldWindow } from "./editor/coordinates.js";
 import { blankSnapshot, edgeListKey, sameEdges, sameSnapshot, type EditorSnapshot } from "./editor/edges.js";
 import {
   createHistory,
@@ -47,6 +50,7 @@ import {
 import { positionsEqual, positionsKey, snapshotPositions } from "./editor/positions.js";
 import { primaryId, toggleId } from "./editor/selection.js";
 import { exportSvgFromContainer, serializeSvgElement } from "./exportSvg.js";
+import { CULL_NODE_THRESHOLD } from "./render/cull.js";
 import { GraphCanvas } from "./render/GraphCanvas.js";
 import {
   darkTheme,
@@ -59,6 +63,8 @@ import {
   type ViewportChangeReason,
   type ViewportState,
 } from "./types.js";
+
+const EMPTY_LAYOUT: LayoutResult = { width: 0, height: 0, nodes: [], edges: [] };
 
 export { lightTheme, darkTheme };
 export type { JsonFlowProps, ViewportApi, ViewportState, EditorApi };
@@ -119,6 +125,7 @@ export function JsonFlow({
   connectionPolicy,
   connectionRules,
   connectionDirected = true,
+  onError,
 }: JsonFlowProps) {
   const layoutKeyRef = useRef(0);
   const positionsControlled = positions !== undefined;
@@ -152,8 +159,8 @@ export function JsonFlow({
     [selectionKey],
   );
 
-  const idsKey = data.nodes.map((node) => node.id).join("\0");
-  const edgesKey = edgeListKey(data.edges);
+  const idsKey = useMemo(() => data.nodes.map((node) => node.id).join("\0"), [data.nodes]);
+  const edgesKey = useMemo(() => edgeListKey(data.edges), [data.edges]);
   const [seenIds, setSeenIds] = useState(idsKey);
   const [edgeState, setEdgeState] = useState(() => ({
     sourceKey: edgeListKey(data.edges),
@@ -183,11 +190,24 @@ export function JsonFlow({
     [data, identifiedEdges],
   );
   const baseLayout = useMemo(() => {
-    layoutKeyRef.current += 1;
-    return layoutDiagram(editable, { measuredSizes, routing });
+    try {
+      layoutKeyRef.current += 1;
+      return {
+        error: null as Error | null,
+        layout: layoutDiagram(editable, { measuredSizes, routing }),
+      };
+    } catch (error) {
+      return {
+        error: error instanceof Error ? error : new Error(String(error)),
+        layout: EMPTY_LAYOUT,
+      };
+    }
   }, [editable, measuredSizes, routing]);
   const graph = useMemo(
-    () => moveNodes(editable, baseLayout, positionOverrides, routing),
+    () =>
+      baseLayout.error
+        ? baseLayout.layout
+        : moveNodes(editable, baseLayout.layout, positionOverrides, routing),
     [editable, baseLayout, overrideKey, positionOverrides, routing],
   );
   if (selectedEdgeId && !identifiedEdges.some((edge) => edge.id === selectedEdgeId)) {
@@ -195,7 +215,16 @@ export function JsonFlow({
   }
 
   const [viewport, setViewport] = useState<ViewportState>({ scale: 1, tx: 0, ty: 0 });
+  const [viewportBox, setViewportBox] = useState({ width: 0, height: 0, measured: false });
+  const [forceFull, setForceFull] = useState(false);
   const viewportStateRef = useRef(viewport);
+  const viewportBoxRef = useRef(viewportBox);
+  const forceFullRef = useRef(forceFull);
+  const mountedWindowRef = useRef<WorldWindow | null>(null);
+  const sceneEpoch = useRef(0);
+  const sceneMark = useRef<{ graph: LayoutResult; view: WorldWindow | null } | null>(null);
+  viewportBoxRef.current = viewportBox;
+  forceFullRef.current = forceFull;
   const bagRef = useRef<PointerBag>({ session: null, suppressClick: false });
   if (bagRef.current.session?.kind !== "pan") viewportStateRef.current = viewport;
 
@@ -219,6 +248,8 @@ export function JsonFlow({
   const onEditorEventRef = useRef(onEditorEvent);
   const onNodeClickRef = useRef(onNodeClick);
   const onKeyDownRef = useRef(onKeyDown);
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
   graphRef.current = graph;
   dataRef.current = data;
   selectionRef.current = selection;
@@ -244,7 +275,27 @@ export function JsonFlow({
   const runtimeRef = useRef<EditorRuntime | null>(null);
   const palette = useMemo(() => ({ ...lightTheme, ...theme }), [theme]);
   const gridId = `jsonflow-grid-${useId().replace(/:/g, "")}`;
+  const helpId = `jsonflow-help-${useId().replace(/:/g, "")}`;
   const safeGrid = gridSize > 0 ? gridSize : 20;
+
+  useLayoutEffect(() => {
+    const element = containerRef.current;
+    if (!element) return;
+    const publish = () => {
+      const width = element.clientWidth;
+      const height = element.clientHeight;
+      setViewportBox((previous) =>
+        previous.measured && previous.width === width && previous.height === height
+          ? previous
+          : { width, height, measured: true },
+      );
+    };
+    publish();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(publish);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
 
   const emit = useCallback((event: JsonFlowEvent) => {
     onEditorEventRef.current?.(event);
@@ -347,6 +398,11 @@ export function JsonFlow({
     const clamped = clampViewport(next, minZoomRef.current, maxZoomRef.current);
     viewportStateRef.current = clamped;
     applyViewportDom(viewportGRef.current, svgRef.current, clamped);
+    const mounted = mountedWindowRef.current;
+    const box = viewportBoxRef.current;
+    if (!mounted || box.width <= 0 || box.height <= 0) return;
+    const visible = worldWindow(clamped, box.width, box.height, 0);
+    if (!windowContains(mounted, visible)) setViewport(clamped);
   }, []);
 
   const zoomBy = useCallback(
@@ -513,6 +569,20 @@ export function JsonFlow({
     reconnect: reconnectCommand,
   };
 
+  const exportDiagramSvg = useCallback(() => {
+    const write = () => {
+      if (svgRef.current) return serializeSvgElement(svgRef.current);
+      return exportSvgFromContainer(containerRef.current);
+    };
+    if (graphRef.current.nodes.length < CULL_NODE_THRESHOLD || forceFullRef.current) return write();
+    flushSync(() => setForceFull(true));
+    try {
+      return write();
+    } finally {
+      flushSync(() => setForceFull(false));
+    }
+  }, []);
+
   const api = useMemo<EditorApi>(
     () => ({
       zoomIn: () => zoomBy(1 + zoomStepRef.current, "api"),
@@ -559,8 +629,9 @@ export function JsonFlow({
       connect: (edge) => commandsRef.current.connect(edge),
       disconnect: (edgeId) => commandsRef.current.disconnect(edgeId),
       reconnect: (edgeId, patch) => commandsRef.current.reconnect(edgeId, patch),
+      exportSvg: exportDiagramSvg,
     }),
-    [commitSelection, commitViewport, nudge, restoreHistory, zoomBy],
+    [commitSelection, commitViewport, exportDiagramSvg, nudge, restoreHistory, zoomBy],
   );
 
   useEffect(() => {
@@ -568,16 +639,9 @@ export function JsonFlow({
     if (editorRef) editorRef.current = api;
   }, [api, editorRef, viewportRef]);
 
-  const exportSvg = useCallback(() => {
-    if (svgRef.current) return serializeSvgElement(svgRef.current);
-    return exportSvgFromContainer(containerRef.current);
-  }, []);
-
   useEffect(() => {
-    if (viewportRef?.current) {
-      (viewportRef.current as ViewportApi & { exportSvg?: () => string }).exportSvg = exportSvg;
-    }
-  }, [exportSvg, viewportRef]);
+    if (baseLayout.error) onErrorRef.current?.(baseLayout.error);
+  }, [baseLayout.error]);
 
   useEffect(() => {
     const onMove = (event: PointerEvent) => {
@@ -728,7 +792,41 @@ export function JsonFlow({
     );
   };
 
+  const viewWindow = useMemo(() => {
+    if (forceFull || baseLayout.error || graph.nodes.length < CULL_NODE_THRESHOLD) return null;
+    if (!viewportBox.measured || viewportBox.width <= 0 || viewportBox.height <= 0) return null;
+    return worldWindow(viewport, viewportBox.width, viewportBox.height);
+  }, [baseLayout.error, forceFull, graph.nodes.length, viewport, viewportBox]);
+  mountedWindowRef.current = viewWindow;
+  if (
+    !sceneMark.current ||
+    sceneMark.current.graph !== graph ||
+    sceneMark.current.view !== viewWindow
+  ) {
+    sceneMark.current = { graph, view: viewWindow };
+    sceneEpoch.current += 1;
+  }
+  const suspendScene =
+    !forceFull &&
+    !baseLayout.error &&
+    graph.nodes.length >= CULL_NODE_THRESHOLD &&
+    !viewportBox.measured;
+
+  if (baseLayout.error && !onError) throw baseLayout.error;
+
   const liveViewport = bagRef.current.session?.kind === "pan" ? viewportStateRef.current : viewport;
+
+  if (baseLayout.error) {
+    return (
+      <div
+        role="alert"
+        data-testid="jsonflow-error"
+        style={{ padding: 16, color: "#991b1b", ...style }}
+      >
+        {baseLayout.error.message}
+      </div>
+    );
+  }
 
   return (
     <div
@@ -769,14 +867,38 @@ export function JsonFlow({
         setSelectedEdgeId(null);
       }}
     >
+      <style>
+        {".jsonflow-surface{outline:none}.jsonflow-surface:focus-visible{outline:2px solid #2563eb;outline-offset:-2px}"}
+      </style>
+      <p
+        id={helpId}
+        style={{
+          position: "absolute",
+          width: 1,
+          height: 1,
+          padding: 0,
+          margin: -1,
+          overflow: "hidden",
+          clip: "rect(0 0 0 0)",
+          whiteSpace: "nowrap",
+          border: 0,
+        }}
+      >
+        Diagramme. Flèches pour déplacer la sélection, plus et moins pour zoomer, Échap pour effacer la
+        sélection.
+      </p>
       <svg
         ref={svgRef}
+        className="jsonflow-surface"
         width="100%"
         height="100%"
-        role="img"
+        role="application"
+        aria-roledescription="éditeur de graphe"
         aria-label="JsonFlow diagram"
+        aria-describedby={helpId}
         tabIndex={0}
         data-testid="jsonflow-svg"
+        data-geometry-token={sceneEpoch.current}
         data-scale={liveViewport.scale}
         data-tx={liveViewport.tx}
         data-ty={liveViewport.ty}
@@ -784,7 +906,7 @@ export function JsonFlow({
         data-selected-ids={selection.join(",")}
         data-selected-edge={selectedEdgeId ?? ""}
         onKeyDown={handleKeyDown}
-        style={{ outline: "none", display: "block", width: "100%", height: "100%" }}
+        style={{ display: "block", width: "100%", height: "100%" }}
       >
         <rect width="100%" height="100%" fill={palette.background} data-testid="jsonflow-background" />
         <defs>
@@ -816,6 +938,8 @@ export function JsonFlow({
         >
           <GraphCanvas
             graph={graph}
+            viewWindow={viewWindow}
+            suspended={suspendScene}
             selection={selection}
             theme={palette}
             showGrid={showGrid}

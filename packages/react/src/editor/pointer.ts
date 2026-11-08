@@ -342,7 +342,11 @@ export function handlePointerMove(bag: PointerBag, runtime: EditorRuntime, event
     if (!point) continue;
     preview[id] = { x: point.x + delta.x, y: point.y + delta.y };
   }
-  syncGeometry(svg, moveNodes(runtime.data, runtime.graph, preview, runtime.routing));
+  syncGeometry(
+    svg,
+    moveNodes(runtime.data, runtime.graph, preview, runtime.routing),
+    session.movingIds,
+  );
 }
 
 export function handlePointerUp(bag: PointerBag, runtime: EditorRuntime, event: PointerLike): void {
