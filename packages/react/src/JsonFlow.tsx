@@ -1,6 +1,7 @@
 import React, {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -9,26 +10,66 @@ import React, {
 } from "react";
 import {
   layoutDiagram,
-  type PositionedNode,
+  moveNodes,
+  type NodePositions,
+  type RoutingMode,
 } from "@jsonflowjs/core";
-import { DefaultNode } from "./DefaultNode.js";
+import { contentBox, zoomAt } from "./editor/coordinates.js";
+import {
+  createHistory,
+  initHistory,
+  pushHistory,
+  redoHistory,
+  undoHistory,
+  type HistoryState,
+} from "./editor/history.js";
+import { keyboardDelta } from "./editor/snap.js";
+import {
+  handlePointerDown,
+  handlePointerMove,
+  handlePointerUp,
+  type EditorRuntime,
+  type PointerBag,
+} from "./editor/pointer.js";
+import { positionsEqual, positionsKey, snapshotPositions } from "./editor/positions.js";
+import { primaryId, toggleId } from "./editor/selection.js";
 import { exportSvgFromContainer, serializeSvgElement } from "./exportSvg.js";
+import { GraphCanvas } from "./render/GraphCanvas.js";
 import {
   darkTheme,
   lightTheme,
+  type EditorApi,
+  type JsonFlowEvent,
   type JsonFlowProps,
+  type PositionEditReason,
   type ViewportApi,
+  type ViewportChangeReason,
   type ViewportState,
 } from "./types.js";
 
 export { lightTheme, darkTheme };
-export type { JsonFlowProps, ViewportApi, ViewportState };
+export type { JsonFlowProps, ViewportApi, ViewportState, EditorApi };
 
-function pointsToPath(points: { x: number; y: number }[]): string {
-  if (!points.length) return "";
-  return points
-    .map((p, i) => `${i === 0 ? "M" : "L"}${p.x},${p.y}`)
-    .join(" ");
+function applyViewportDom(
+  group: SVGGElement | null,
+  svg: SVGSVGElement | null,
+  viewport: ViewportState,
+) {
+  group?.setAttribute(
+    "transform",
+    `translate(${viewport.tx},${viewport.ty}) scale(${viewport.scale})`,
+  );
+  if (!svg) return;
+  svg.setAttribute("data-scale", String(viewport.scale));
+  svg.setAttribute("data-tx", String(viewport.tx));
+  svg.setAttribute("data-ty", String(viewport.ty));
+}
+
+function clampViewport(viewport: ViewportState, minZoom: number, maxZoom: number): ViewportState {
+  return {
+    ...viewport,
+    scale: Math.min(maxZoom, Math.max(minZoom, viewport.scale)),
+  };
 }
 
 export function JsonFlow({
@@ -39,177 +80,421 @@ export function JsonFlow({
   onNodeClick,
   nodeRenderers,
   defaultSelectedNodeId = null,
+  defaultSelectedNodeIds,
   selectedNodeId,
+  selectedNodeIds,
   onSelectionChange,
+  onSelectedNodeIdsChange,
   minZoom = 0.2,
   maxZoom = 4,
   zoomStep = 0.15,
   onViewportChange,
   viewportRef,
+  editorRef,
+  positions,
+  defaultPositions,
+  onPositionsChange,
+  onEditorEvent,
+  readOnly = false,
+  showGrid = false,
+  snapToGrid = false,
+  gridSize = 20,
   measuredSizes,
   routing = "orthogonal",
   onKeyDown,
 }: JsonFlowProps) {
   const layoutKeyRef = useRef(0);
-  const graph = useMemo(() => {
+  const baseLayout = useMemo(() => {
     layoutKeyRef.current += 1;
     return layoutDiagram(data, { measuredSizes, routing });
   }, [data, measuredSizes, routing]);
 
-  const layoutGeneration = layoutKeyRef.current;
-  const t = { ...lightTheme, ...theme };
-
-  const isControlled = selectedNodeId !== undefined;
-  const [uncontrolledSel, setUncontrolledSel] = useState<string | null>(
-    defaultSelectedNodeId,
+  const positionsControlled = positions !== undefined;
+  const [internalPositions, setInternalPositions] = useState<NodePositions>(
+    defaultPositions ?? {},
   );
-  const selection = isControlled ? selectedNodeId! : uncontrolledSel;
-
-  const setSelection = useCallback(
-    (id: string | null) => {
-      if (!isControlled) setUncontrolledSel(id);
-      onSelectionChange?.(id);
-    },
-    [isControlled, onSelectionChange],
+  const positionOverrides = positionsControlled ? positions! : internalPositions;
+  const overrideKey = positionsKey(positionOverrides);
+  const graph = useMemo(
+    () => moveNodes(data, baseLayout, positionOverrides, routing),
+    [data, baseLayout, overrideKey, positionOverrides, routing],
   );
 
-  const [viewport, setViewportState] = useState<ViewportState>({
-    scale: 1,
-    tx: 0,
-    ty: 0,
+  const selectionMode = selectedNodeIds !== undefined
+    ? "multi"
+    : selectedNodeId !== undefined
+      ? "single"
+      : "uncontrolled";
+  const [internalSelection, setInternalSelection] = useState<string[]>(() => {
+    if (defaultSelectedNodeIds?.length) return [...defaultSelectedNodeIds];
+    if (defaultSelectedNodeId) return [defaultSelectedNodeId];
+    return [];
   });
-  const viewportStateRef = useRef(viewport);
-  viewportStateRef.current = viewport;
-
-  const updateViewport = useCallback(
-    (patch: Partial<ViewportState> | ((prev: ViewportState) => ViewportState)) => {
-      setViewportState((prev) => {
-        const next =
-          typeof patch === "function" ? patch(prev) : { ...prev, ...patch };
-        const clamped = {
-          ...next,
-          scale: Math.min(maxZoom, Math.max(minZoom, next.scale)),
-        };
-        onViewportChange?.(clamped);
-        return clamped;
-      });
-    },
-    [maxZoom, minZoom, onViewportChange],
+  const rawSelection =
+    selectionMode === "multi"
+      ? selectedNodeIds!
+      : selectionMode === "single"
+        ? selectedNodeId
+          ? [selectedNodeId]
+          : []
+        : internalSelection;
+  const selectionKey = rawSelection.join("\0");
+  const selection = useMemo(
+    () => (selectionKey ? selectionKey.split("\0") : []),
+    [selectionKey],
   );
+
+  const idsKey = data.nodes.map((node) => node.id).join("\0");
+  const [seenIds, setSeenIds] = useState(idsKey);
+  const historyRef = useRef<HistoryState<NodePositions>>(createHistory({}));
+  if (seenIds !== idsKey) {
+    setSeenIds(idsKey);
+    historyRef.current = createHistory({});
+    if (!positionsControlled) setInternalPositions({});
+  }
+
+  const [viewport, setViewport] = useState<ViewportState>({ scale: 1, tx: 0, ty: 0 });
+  const viewportStateRef = useRef(viewport);
+  const bagRef = useRef<PointerBag>({ session: null, suppressClick: false });
+  if (bagRef.current.session?.kind !== "pan") viewportStateRef.current = viewport;
+
+  const graphRef = useRef(graph);
+  const dataRef = useRef(data);
+  const selectionRef = useRef<readonly string[]>(selection);
+  const readOnlyRef = useRef(readOnly);
+  const snapRef = useRef(snapToGrid);
+  const gridRef = useRef(gridSize > 0 ? gridSize : 20);
+  const minZoomRef = useRef(minZoom);
+  const maxZoomRef = useRef(maxZoom);
+  const zoomStepRef = useRef(zoomStep);
+  const routingRef = useRef<RoutingMode>(routing);
+  const positionsControlledRef = useRef(positionsControlled);
+  const onViewportChangeRef = useRef(onViewportChange);
+  const onPositionsChangeRef = useRef(onPositionsChange);
+  const onSelectionChangeRef = useRef(onSelectionChange);
+  const onSelectedNodeIdsChangeRef = useRef(onSelectedNodeIdsChange);
+  const onEditorEventRef = useRef(onEditorEvent);
+  const onNodeClickRef = useRef(onNodeClick);
+  const onKeyDownRef = useRef(onKeyDown);
+  graphRef.current = graph;
+  dataRef.current = data;
+  selectionRef.current = selection;
+  readOnlyRef.current = readOnly;
+  snapRef.current = snapToGrid;
+  gridRef.current = gridSize > 0 ? gridSize : 20;
+  minZoomRef.current = minZoom;
+  maxZoomRef.current = maxZoom;
+  zoomStepRef.current = zoomStep;
+  routingRef.current = routing;
+  positionsControlledRef.current = positionsControlled;
+  onViewportChangeRef.current = onViewportChange;
+  onPositionsChangeRef.current = onPositionsChange;
+  onSelectionChangeRef.current = onSelectionChange;
+  onSelectedNodeIdsChangeRef.current = onSelectedNodeIdsChange;
+  onEditorEventRef.current = onEditorEvent;
+  onNodeClickRef.current = onNodeClick;
+  onKeyDownRef.current = onKeyDown;
 
   const containerRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
-  const dragRef = useRef<{ x: number; y: number; tx: number; ty: number } | null>(
-    null,
-  );
-  const [isPanning, setIsPanning] = useState(false);
+  const viewportGRef = useRef<SVGGElement>(null);
+  const runtimeRef = useRef<EditorRuntime | null>(null);
+  const palette = useMemo(() => ({ ...lightTheme, ...theme }), [theme]);
+  const gridId = `jsonflow-grid-${useId().replace(/:/g, "")}`;
+  const safeGrid = gridSize > 0 ? gridSize : 20;
 
-  const api = useMemo<ViewportApi>(
+  const emit = useCallback((event: JsonFlowEvent) => {
+    onEditorEventRef.current?.(event);
+  }, []);
+
+  const emitHistory = useCallback(
+    (history: HistoryState<NodePositions>) => {
+      emit({
+        type: "historychange",
+        canUndo: history.past.length > 0,
+        canRedo: history.future.length > 0,
+      });
+    },
+    [emit],
+  );
+
+  const commitSelection = useCallback(
+    (ids: readonly string[]) => {
+      const next = [...ids];
+      selectionRef.current = next;
+      if (selectedNodeIds === undefined && selectedNodeId === undefined) setInternalSelection(next);
+      const primary = primaryId(next);
+      onSelectionChangeRef.current?.(primary);
+      onSelectedNodeIdsChangeRef.current?.(next);
+      emit({ type: "selectionchange", nodeIds: next, primaryId: primary });
+    },
+    [emit, selectedNodeId, selectedNodeIds],
+  );
+
+  const commitPositions = useCallback(
+    (next: NodePositions, movedIds: readonly string[], reason: PositionEditReason) => {
+      if (readOnlyRef.current) return;
+      let history = historyRef.current;
+      if (!history.initialized) history = initHistory(snapshotPositions(graphRef.current));
+      const pushed = pushHistory(history, next, positionsEqual);
+      if (pushed === history) return;
+      historyRef.current = pushed;
+      if (!positionsControlledRef.current) setInternalPositions(next);
+      onPositionsChangeRef.current?.(next, { reason, movedIds });
+      emit({ type: "positionscommit", positions: next, movedIds, reason });
+      emitHistory(pushed);
+    },
+    [emit, emitHistory],
+  );
+
+  const restoreHistory = useCallback(
+    (reason: "undo" | "redo") => {
+    if (readOnlyRef.current) return;
+    const nextHistory = reason === "undo" ? undoHistory(historyRef.current) : redoHistory(historyRef.current);
+    if (nextHistory === historyRef.current) return;
+    historyRef.current = nextHistory;
+      if (!positionsControlledRef.current) setInternalPositions(nextHistory.present);
+      const movedIds = Object.keys(nextHistory.present);
+      onPositionsChangeRef.current?.(nextHistory.present, { reason, movedIds });
+      emit({
+        type: "positionscommit",
+        positions: nextHistory.present,
+        movedIds,
+        reason,
+      });
+      emitHistory(nextHistory);
+    },
+    [emit, emitHistory],
+  );
+
+  const commitViewport = useCallback(
+    (next: ViewportState, reason: ViewportChangeReason) => {
+      const clamped = clampViewport(next, minZoomRef.current, maxZoomRef.current);
+      viewportStateRef.current = clamped;
+      applyViewportDom(viewportGRef.current, svgRef.current, clamped);
+      setViewport(clamped);
+      onViewportChangeRef.current?.(clamped);
+      emit({ type: "viewportchange", viewport: clamped, reason });
+    },
+    [emit],
+  );
+
+  const previewViewport = useCallback((next: ViewportState) => {
+    const clamped = clampViewport(next, minZoomRef.current, maxZoomRef.current);
+    viewportStateRef.current = clamped;
+    applyViewportDom(viewportGRef.current, svgRef.current, clamped);
+  }, []);
+
+  const zoomBy = useCallback(
+    (
+      factor: number,
+      reason: ViewportChangeReason,
+      client?: { x: number; y: number },
+    ) => {
+      const current = viewportStateRef.current;
+      const svg = svgRef.current;
+      if (client && svg) {
+        commitViewport(
+          zoomAt(
+            current,
+            factor,
+            client.x,
+            client.y,
+            svg.getBoundingClientRect(),
+            minZoomRef.current,
+            maxZoomRef.current,
+          ),
+          reason,
+        );
+        return;
+      }
+      commitViewport({ ...current, scale: current.scale * factor }, reason);
+    },
+    [commitViewport],
+  );
+
+  const nudge = useCallback(
+    (dx: number, dy: number) => {
+      if (readOnlyRef.current || (dx === 0 && dy === 0)) return;
+      const ids = selectionRef.current;
+      if (!ids.length) return;
+      const current = snapshotPositions(graphRef.current);
+      const next: NodePositions = { ...current };
+      const moved: string[] = [];
+      for (const id of ids) {
+        const point = current[id];
+        if (!point) continue;
+        next[id] = { x: point.x + dx, y: point.y + dy };
+        moved.push(id);
+      }
+      commitPositions(next, moved, "nudge");
+    },
+    [commitPositions],
+  );
+
+  const api = useMemo<EditorApi>(
     () => ({
-      zoomIn: () =>
-        updateViewport((v) => ({ ...v, scale: v.scale * (1 + zoomStep) })),
-      zoomOut: () =>
-        updateViewport((v) => ({ ...v, scale: v.scale / (1 + zoomStep) })),
-      panBy: (dx, dy) => updateViewport((v) => ({ ...v, tx: v.tx + dx, ty: v.ty + dy })),
-      fitView: () => {
-        const el = containerRef.current;
-        if (!el) return;
-        const cw = el.clientWidth || 1;
-        const ch = el.clientHeight || 1;
-        const pad = 24;
-        const sx = (cw - pad * 2) / Math.max(graph.width, 1);
-        const sy = (ch - pad * 2) / Math.max(graph.height, 1);
-        const scale = Math.min(maxZoom, Math.max(minZoom, Math.min(sx, sy, 1)));
-        const tx = (cw - graph.width * scale) / 2;
-        const ty = (ch - graph.height * scale) / 2;
-        updateViewport({ scale, tx, ty });
+      zoomIn: () => zoomBy(1 + zoomStepRef.current, "api"),
+      zoomOut: () => zoomBy(1 / (1 + zoomStepRef.current), "api"),
+      panBy: (dx, dy) => {
+        const current = viewportStateRef.current;
+        commitViewport({ ...current, tx: current.tx + dx, ty: current.ty + dy }, "api");
       },
-      resetView: () => updateViewport({ scale: 1, tx: 0, ty: 0 }),
+      fitView: () => {
+        const element = containerRef.current;
+        const currentGraph = graphRef.current;
+        if (!element || !currentGraph) return;
+        const cw = element.clientWidth || 1;
+        const ch = element.clientHeight || 1;
+        const box = contentBox(currentGraph);
+        const pad = 24;
+        const sx = (cw - pad * 2) / Math.max(box.width, 1);
+        const sy = (ch - pad * 2) / Math.max(box.height, 1);
+        const scale = Math.min(
+          maxZoomRef.current,
+          Math.max(minZoomRef.current, Math.min(sx, sy, 1)),
+        );
+        commitViewport(
+          {
+            scale,
+            tx: (cw - box.width * scale) / 2 - box.minX * scale,
+            ty: (ch - box.height * scale) / 2 - box.minY * scale,
+          },
+          "api",
+        );
+      },
+      resetView: () => commitViewport({ scale: 1, tx: 0, ty: 0 }, "api"),
       getViewport: () => viewportStateRef.current,
-      setViewport: (next) => updateViewport(next),
+      setViewport: (next) => commitViewport({ ...viewportStateRef.current, ...next }, "api"),
+      undo: () => restoreHistory("undo"),
+      redo: () => restoreHistory("redo"),
+      canUndo: () => historyRef.current.past.length > 0,
+      canRedo: () => historyRef.current.future.length > 0,
+      getPositions: () => snapshotPositions(graphRef.current),
+      getSelection: () => selectionRef.current,
+      selectAll: () => commitSelection(graphRef.current.nodes.map((node) => node.id)),
+      nudge,
     }),
-    [graph.height, graph.width, maxZoom, minZoom, updateViewport, zoomStep],
+    [commitSelection, commitViewport, nudge, restoreHistory, zoomBy],
   );
 
   useEffect(() => {
     if (viewportRef) viewportRef.current = api;
-  }, [api, viewportRef]);
-
-  const highlightedEdges = useMemo(() => {
-    if (!selection) return new Set<string>();
-    return new Set(
-      graph.edges
-        .filter((e) => e.from === selection || e.to === selection)
-        .map((e) => e.id),
-    );
-  }, [graph.edges, selection]);
-
-  const handleNodeClick = (node: PositionedNode, event: ReactMouseEvent) => {
-    event.stopPropagation();
-    setSelection(node.id);
-    onNodeClick?.(node);
-  };
-
-  const handleBackgroundClick = () => {
-    setSelection(null);
-  };
-
-  const onWheel = (event: React.WheelEvent) => {
-    event.preventDefault();
-    const factor = event.deltaY < 0 ? 1 + zoomStep : 1 / (1 + zoomStep);
-    updateViewport((v) => ({ ...v, scale: v.scale * factor }));
-  };
-
-  const onPointerDown = (event: React.PointerEvent) => {
-    if (event.button !== 0) return;
-    const target = event.target as Element;
-    if (target.closest("[data-node-id]")) return;
-    dragRef.current = {
-      x: event.clientX,
-      y: event.clientY,
-      tx: viewport.tx,
-      ty: viewport.ty,
-    };
-    setIsPanning(true);
-    (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
-  };
-
-  const onPointerMove = (event: React.PointerEvent) => {
-    if (!dragRef.current) return;
-    const dx = event.clientX - dragRef.current.x;
-    const dy = event.clientY - dragRef.current.y;
-    updateViewport({
-      tx: dragRef.current.tx + dx,
-      ty: dragRef.current.ty + dy,
-    });
-  };
-
-  const onPointerUp = () => {
-    dragRef.current = null;
-    setIsPanning(false);
-  };
-
-  const handleKeyDown = (event: KeyboardEvent<SVGSVGElement>) => {
-    if (event.key === "Escape") setSelection(null);
-    if (event.key === "+" || event.key === "=") api.zoomIn();
-    if (event.key === "-" || event.key === "_") api.zoomOut();
-    onKeyDown?.(event);
-  };
+    if (editorRef) editorRef.current = api;
+  }, [api, editorRef, viewportRef]);
 
   const exportSvg = useCallback(() => {
     if (svgRef.current) return serializeSvgElement(svgRef.current);
     return exportSvgFromContainer(containerRef.current);
   }, []);
 
-  // Expose export on viewport ref object for convenience
   useEffect(() => {
     if (viewportRef?.current) {
-      (viewportRef.current as ViewportApi & { exportSvg?: () => string }).exportSvg =
-        exportSvg;
+      (viewportRef.current as ViewportApi & { exportSvg?: () => string }).exportSvg = exportSvg;
     }
   }, [exportSvg, viewportRef]);
 
-  void layoutGeneration; // zoom must not re-layout — generation tracked for tests via data attr
+  useEffect(() => {
+    const onMove = (event: PointerEvent) => {
+      if (!runtimeRef.current) return;
+      handlePointerMove(bagRef.current, runtimeRef.current, event);
+    };
+    const onUp = (event: PointerEvent) => {
+      if (!runtimeRef.current) return;
+      handlePointerUp(bagRef.current, runtimeRef.current, event);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+    };
+  }, []);
+
+  runtimeRef.current = {
+    readOnly,
+    snapToGrid,
+    gridSize: safeGrid,
+    routing,
+    data,
+    graph,
+    selection,
+    getViewport: () => viewportStateRef.current,
+    getSvg: () => svgRef.current,
+    getContainer: () => containerRef.current,
+    commitPositions: (next, movedIds) => commitPositions(next, movedIds, "drag"),
+    commitSelection,
+    commitViewport: (next) => commitViewport(next, "pan"),
+    previewViewport,
+  };
+
+  const onCanvasNodeClick = useCallback(
+    (id: string, event: ReactMouseEvent) => {
+      event.stopPropagation();
+      if (bagRef.current.suppressClick) {
+        bagRef.current.suppressClick = false;
+        return;
+      }
+      const next = event.ctrlKey || event.metaKey ? toggleId(selectionRef.current, id) : [id];
+      commitSelection(next);
+      const node = graphRef.current.nodes.find((item) => item.id === id);
+      if (node) onNodeClickRef.current?.(node);
+    },
+    [commitSelection],
+  );
+
+  const handleKeyDown = (event: KeyboardEvent<SVGSVGElement>) => {
+    onKeyDownRef.current?.(event);
+    if (event.defaultPrevented) return;
+    const key = event.key;
+    if (key === "Escape") {
+      commitSelection([]);
+      return;
+    }
+    if (key === "+" || key === "=") {
+      event.preventDefault();
+      zoomBy(1 + zoomStepRef.current, "keyboard");
+      return;
+    }
+    if (key === "-" || key === "_") {
+      event.preventDefault();
+      zoomBy(1 / (1 + zoomStepRef.current), "keyboard");
+      return;
+    }
+    if ((event.ctrlKey || event.metaKey) && key.toLowerCase() === "a") {
+      event.preventDefault();
+      commitSelection(graphRef.current.nodes.map((node) => node.id));
+      return;
+    }
+    if ((event.ctrlKey || event.metaKey) && key.toLowerCase() === "z") {
+      event.preventDefault();
+      restoreHistory(event.shiftKey ? "redo" : "undo");
+      return;
+    }
+    if ((event.ctrlKey || event.metaKey) && key.toLowerCase() === "y") {
+      event.preventDefault();
+      restoreHistory("redo");
+      return;
+    }
+    const directionX = key === "ArrowLeft" ? -1 : key === "ArrowRight" ? 1 : 0;
+    const directionY = key === "ArrowUp" ? -1 : key === "ArrowDown" ? 1 : 0;
+    if (directionX === 0 && directionY === 0) return;
+    event.preventDefault();
+    if (readOnlyRef.current || !selectionRef.current.length) return;
+    const current = snapshotPositions(graphRef.current);
+    const anchorId = selectionRef.current[selectionRef.current.length - 1];
+    const anchor = current[anchorId];
+    if (!anchor) return;
+    const multiplier = event.shiftKey ? 5 : 1;
+    nudge(
+      keyboardDelta(anchor.x, directionX, snapRef.current, gridRef.current, multiplier),
+      keyboardDelta(anchor.y, directionY, snapRef.current, gridRef.current, multiplier),
+    );
+  };
+
+  const liveViewport = bagRef.current.session?.kind === "pan" ? viewportStateRef.current : viewport;
 
   return (
     <div
@@ -220,16 +505,31 @@ export function JsonFlow({
         height: "100%",
         overflow: "hidden",
         touchAction: "none",
-        cursor: isPanning ? "grabbing" : "default",
+        userSelect: "none",
         ...style,
       }}
-      data-layout-generation={layoutGeneration}
+      data-layout-generation={layoutKeyRef.current}
       data-testid="jsonflow-root"
-      onWheel={onWheel}
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onClick={handleBackgroundClick}
+      data-readonly={readOnly ? "true" : "false"}
+      onWheel={(event) => {
+        event.preventDefault();
+        const factor = event.deltaY < 0 ? 1 + zoomStepRef.current : 1 / (1 + zoomStepRef.current);
+        zoomBy(factor, "wheel", { x: event.clientX, y: event.clientY });
+      }}
+      onPointerDown={(event) => {
+        if (!runtimeRef.current) return;
+        handlePointerDown(bagRef.current, runtimeRef.current, event);
+      }}
+      onClick={(event) => {
+        if (bagRef.current.suppressClick) {
+          bagRef.current.suppressClick = false;
+          return;
+        }
+        const target = event.target;
+        if (target instanceof Element && target.closest("[data-node-id]")) return;
+        if (event.shiftKey) return;
+        commitSelection([]);
+      }}
     >
       <svg
         ref={svgRef}
@@ -239,14 +539,15 @@ export function JsonFlow({
         aria-label="JsonFlow diagram"
         tabIndex={0}
         data-testid="jsonflow-svg"
-        data-scale={viewport.scale}
-        data-tx={viewport.tx}
-        data-ty={viewport.ty}
-        data-selected={selection ?? ""}
+        data-scale={liveViewport.scale}
+        data-tx={liveViewport.tx}
+        data-ty={liveViewport.ty}
+        data-selected={primaryId(selection) ?? ""}
+        data-selected-ids={selection.join(",")}
         onKeyDown={handleKeyDown}
-        style={{ outline: "none" }}
+        style={{ outline: "none", display: "block", width: "100%", height: "100%" }}
       >
-        <rect width="100%" height="100%" fill={t.background} data-testid="jsonflow-background" />
+        <rect width="100%" height="100%" fill={palette.background} data-testid="jsonflow-background" />
         <defs>
           <marker
             id="jsonflow-arrow"
@@ -256,7 +557,7 @@ export function JsonFlow({
             refY="3"
             orient="auto"
           >
-            <path d="M0,0 L0,6 L9,3 z" fill={t.edge} />
+            <path d="M0,0 L0,6 L9,3 z" fill={palette.edge} />
           </marker>
           <marker
             id="jsonflow-arrow-hl"
@@ -266,149 +567,25 @@ export function JsonFlow({
             refY="3"
             orient="auto"
           >
-            <path d="M0,0 L0,6 L9,3 z" fill={t.highlightEdge ?? t.edge} />
+            <path d="M0,0 L0,6 L9,3 z" fill={palette.highlightEdge ?? palette.edge} />
           </marker>
         </defs>
         <g
+          ref={viewportGRef}
           data-testid="jsonflow-viewport"
-          transform={`translate(${viewport.tx},${viewport.ty}) scale(${viewport.scale})`}
+          transform={`translate(${liveViewport.tx},${liveViewport.ty}) scale(${liveViewport.scale})`}
         >
-          <rect
-            x={0}
-            y={0}
-            width={graph.width}
-            height={graph.height}
-            fill="transparent"
+          <GraphCanvas
+            graph={graph}
+            selection={selection}
+            theme={palette}
+            showGrid={showGrid}
+            gridSize={safeGrid}
+            gridId={gridId}
+            readOnly={readOnly}
+            nodeRenderers={nodeRenderers}
+            onNodeClick={onCanvasNodeClick}
           />
-          {graph.groups?.map((group) => (
-            <g key={group.id} data-group-id={group.id}>
-              <rect
-                x={group.x}
-                y={group.y}
-                width={group.width}
-                height={group.height}
-                fill={t.groupFill}
-                stroke={t.nodeStroke}
-                strokeDasharray="5 4"
-                rx={8}
-              />
-              {group.label ? (
-                <text
-                  x={group.x + 8}
-                  y={group.y + 14}
-                  fill={t.text}
-                  fontFamily="system-ui,sans-serif"
-                  fontSize="12"
-                >
-                  {group.label}
-                </text>
-              ) : null}
-            </g>
-          ))}
-          {graph.edges.map((e) => {
-            const highlighted = highlightedEdges.has(e.id);
-            const undirected = e.directed === false;
-            const stroke = highlighted
-              ? (t.highlightEdge ?? t.edge)
-              : t.edge;
-            const [a, b] = [e.points[0], e.points[e.points.length - 1]];
-            const mx = (a.x + b.x) / 2;
-            const my = (a.y + b.y) / 2;
-            return (
-              <g
-                key={e.id}
-                data-edge-id={e.id}
-                data-directed={undirected ? "false" : "true"}
-                data-highlighted={highlighted || undefined}
-              >
-                <path
-                  d={pointsToPath(e.points)}
-                  fill="none"
-                  stroke={stroke}
-                  strokeWidth={highlighted ? 2.5 : 1.5}
-                  strokeDasharray={e.type === "dashed" ? "6 5" : undefined}
-                  markerEnd={
-                    undirected
-                      ? undefined
-                      : highlighted
-                        ? "url(#jsonflow-arrow-hl)"
-                        : "url(#jsonflow-arrow)"
-                  }
-                />
-                {e.label && (
-                  <text
-                    x={mx}
-                    y={my - 7}
-                    textAnchor="middle"
-                    fill={t.text}
-                    fontFamily="system-ui,sans-serif"
-                    fontSize="12"
-                  >
-                    {e.label}
-                  </text>
-                )}
-              </g>
-            );
-          })}
-          {graph.nodes.map((n) => {
-            const selected = selection === n.id;
-            const renderer = n.type ? nodeRenderers?.[n.type] : undefined;
-            if (renderer) {
-              return (
-                <g
-                  key={n.id}
-                  transform={`translate(${n.x},${n.y})`}
-                  data-node-id={n.id}
-                  data-selected={selected || undefined}
-                  data-has-subgraph={n.subgraph ? "true" : undefined}
-                  data-custom-renderer={n.type}
-                  onClick={(event) => handleNodeClick(n, event)}
-                  role="button"
-                  tabIndex={0}
-                >
-                  {/*
-                    Custom renderers return SVG children by default.
-                    For HTML, wrap content in <foreignObject> inside the renderer
-                    (see docs/custom-nodes.md).
-                  */}
-                  {renderer({
-                    id: n.id,
-                    label: n.label,
-                    data: n.data,
-                    selected,
-                    width: n.width,
-                    height: n.height,
-                    ports: n.ports,
-                    node: n,
-                    theme: t,
-                    onClick: (event) => handleNodeClick(n, event),
-                  })}
-                  {selected && (
-                    <rect
-                      x={0}
-                      y={0}
-                      width={n.width}
-                      height={n.height}
-                      fill="none"
-                      stroke={t.selectionStroke ?? "#2563eb"}
-                      strokeWidth={2}
-                      rx={4}
-                      style={{ pointerEvents: "none" }}
-                    />
-                  )}
-                </g>
-              );
-            }
-            return (
-              <DefaultNode
-                key={n.id}
-                n={n}
-                t={t}
-                selected={selected}
-                onClick={(event) => handleNodeClick(n, event)}
-              />
-            );
-          })}
         </g>
       </svg>
     </div>

@@ -63,7 +63,7 @@ interface DiagramEdge {
 
 ## Positions
 
-`x` et `y` vont ensemble. Les deux sont des nombres finis, ou aucun des deux. Le layout ne déplace pas un nœud qui les a. Il ne modifie pas l’objet passé par l’hôte : pour persister un déplacement, l’hôte écrit les coordonnées dans le document puis relance le rendu.
+`x` et `y` vont ensemble. Les deux sont des nombres finis, ou aucun des deux. Le layout ne déplace pas un nœud qui les a. Il ne modifie pas l’objet passé par l’hôte. `withNodePositions` renvoie un nouveau document ; `moveNodes` déplace un layout déjà calculé et reroute les arêtes sans relancer le placement automatique.
 
 Les nœuds sans position, dans un diagramme qui en a d’autres, sont layoutés entre eux puis placés à droite des nœuds épinglés. Le détail est dans [layout.md](layout.md).
 

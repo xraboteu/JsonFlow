@@ -1,10 +1,16 @@
 # @jsonflowjs/react
 
-React SVG renderer for JsonFlow with custom nodes, viewport controls and selection.
+React SVG editor for JsonFlow: drag, multi-select, marquee, zoom, pan, grid, undo and read-only mode.
 
 ```tsx
-import { JsonFlow, type Diagram, type ViewportApi } from "@jsonflowjs/react";
-import { useRef } from "react";
+import { useRef, useState } from "react";
+import {
+  JsonFlow,
+  withNodePositions,
+  type Diagram,
+  type EditorApi,
+  type NodePositions,
+} from "@jsonflowjs/react";
 
 const diagram: Diagram = {
   direction: "LR",
@@ -16,15 +22,21 @@ const diagram: Diagram = {
 };
 
 export function Demo() {
-  const viewportRef = useRef<ViewportApi | null>(null);
+  const editorRef = useRef<EditorApi | null>(null);
+  const [doc, setDoc] = useState(diagram);
   return (
     <div style={{ height: 400 }}>
       <JsonFlow
-        data={diagram}
-        viewportRef={viewportRef}
-        onSelectionChange={console.log}
+        data={doc}
+        editorRef={editorRef}
+        showGrid
+        onPositionsChange={(positions: NodePositions) => {
+          setDoc((current) => withNodePositions(current, positions));
+        }}
       />
     </div>
   );
 }
 ```
+
+See [docs/editor.md](../../docs/editor.md).

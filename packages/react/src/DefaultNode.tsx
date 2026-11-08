@@ -1,4 +1,3 @@
-import type { MouseEvent } from "react";
 import type { PositionedNode } from "@jsonflowjs/core";
 import type { JsonFlowTheme } from "./types.js";
 
@@ -54,12 +53,10 @@ export function DefaultNode({
   n,
   t,
   selected,
-  onClick,
 }: {
   n: PositionedNode;
   t: JsonFlowTheme;
   selected: boolean;
-  onClick?: (event: MouseEvent) => void;
 }) {
   const stroke = selected ? (t.selectionStroke ?? t.nodeStroke) : t.nodeStroke;
   const strokeWidth = selected ? 2.5 : 1.5;
@@ -73,7 +70,7 @@ export function DefaultNode({
 
   if (n.type === "circle") {
     return (
-      <g onClick={onClick} role="button" tabIndex={0} data-node-id={n.id} data-selected={selected || undefined} data-has-subgraph={n.subgraph ? "true" : undefined}>
+      <g>
         <circle cx={n.x + n.width / 2} cy={n.y + n.height / 2} r={Math.min(n.width, n.height) / 2} {...common} />
         {label}
       </g>
@@ -81,7 +78,7 @@ export function DefaultNode({
   }
   if (n.type === "database") {
     return (
-      <g onClick={onClick} role="button" tabIndex={0} data-node-id={n.id} data-selected={selected || undefined} data-has-subgraph={n.subgraph ? "true" : undefined}>
+      <g>
         <rect x={n.x} y={n.y + 8} width={n.width} height={n.height - 16} {...common} />
         <ellipse cx={n.x + n.width / 2} cy={n.y + 8} rx={n.width / 2} ry={8} {...common} />
         <ellipse cx={n.x + n.width / 2} cy={n.y + n.height - 8} rx={n.width / 2} ry={8} {...common} />
@@ -90,7 +87,7 @@ export function DefaultNode({
     );
   }
   return (
-    <g onClick={onClick} role="button" tabIndex={0} data-node-id={n.id} data-selected={selected || undefined} data-has-subgraph={n.subgraph ? "true" : undefined}>
+    <g>
       <rect
         x={n.x}
         y={n.y}

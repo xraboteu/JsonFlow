@@ -46,7 +46,7 @@ Si au moins un nœud a les deux coordonnées finies :
 - les nœuds sans position sont layoutés entre eux, puis décalés à droite du cadre des nœuds épinglés (`gap`, défaut 70) ;
 - un nœud épinglé n’est jamais poussé pour éviter un chevauchement.
 
-`layoutDiagram` ne réécrit pas le document. La persistance consiste à garder `x` et `y` dans le JSON.
+`layoutDiagram` ne réécrit pas le document. La persistance consiste à garder `x` et `y` dans le JSON. L'éditeur React fournit cette carte via `onPositionsChange` ; `withNodePositions` l'écrit dans un nouveau document.
 
 ## Groupes
 

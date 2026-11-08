@@ -11,6 +11,7 @@
 - SCC-aware layout (cycles, self-loops, disconnected graphs)
 - Orthogonal edge routing
 - Zoom, pan, fit view, reset view
+- Éditeur : déplacement, sélection multiple et rectangulaire, grille, snap, undo/redo, lecture seule
 - Controlled/uncontrolled selection + edge highlighting
 - Export JSON / SVG
 - ATDD specs under `specs/features/` and docs under `docs/`
@@ -56,7 +57,7 @@ npm run dev -w @jsonflowjs/playground
 ## Packages
 
 - `@jsonflowjs/core` — model, validation, layout, routing, JSON export
-- `@jsonflowjs/react` — React/SVG renderer, interactions, SVG export
+- `@jsonflowjs/react` — React/SVG editor, interactions, SVG export
 - `@jsonflowjs/playground` — live demos and Playwright E2E
 
 ## Documentation
@@ -67,6 +68,7 @@ npm run dev -w @jsonflowjs/playground
 - [Ports and edges](docs/ports-and-edges.md)
 - [Layout](docs/layout.md)
 - [Interactions](docs/interactions.md)
+- [Éditeur](docs/editor.md)
 - [Migration 0.1 → 0.2](docs/migration-v0.1-to-v0.2.md)
 - [Audit moteur générique](docs/audit/2026-11-08-moteur-generique.md)
 - [ATDD report](docs/atdd-v0.2-report.md)

@@ -31,4 +31,4 @@ const json = exportDiagramJson(diagram);
 const again = parseDiagram(json);
 ```
 
-`parseDiagram` accepts a JSON string or a parsed value. See `/docs/graph-model.md` for identifiers, ports, positions, groups and subgraphs.
+`parseDiagram` accepts a JSON string or a parsed value. `withNodePositions` returns a new diagram with absolute coordinates. `moveNodes` reroutes an existing layout after a drag. See `/docs/graph-model.md` for identifiers, ports, positions, groups and subgraphs.
