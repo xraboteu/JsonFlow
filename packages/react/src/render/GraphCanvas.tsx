@@ -1,8 +1,8 @@
 import React, { memo, type MouseEvent } from "react";
-import type { LayoutResult, PositionedNode } from "@jsonflowjs/core";
+import type { LayoutResult, PortKind, PositionedNode } from "@jsonflowjs/core";
 import { DefaultNode } from "../DefaultNode.js";
 import type { JsonFlowTheme, NodeRenderer } from "../types.js";
-import { pointsToPath } from "../editor/preview.js";
+import { endpointHandle, pointsToPath } from "../editor/preview.js";
 
 function NodeShape({
   node,
@@ -51,6 +51,38 @@ function NodeShape({
   return <DefaultNode n={node} t={theme} selected={selected} />;
 }
 
+function portFill(kind: PortKind | undefined): string {
+  if (kind === "input") return "#2563eb";
+  if (kind === "output") return "#15803d";
+  if (kind === "bidirectional") return "#d97706";
+  return "#334155";
+}
+
+function edgePresentation(
+  edge: LayoutResult["edges"][number],
+  highlighted: boolean,
+  theme: JsonFlowTheme,
+) {
+  const style = edge.style ?? {};
+  const customStroke = typeof style.stroke === "string" ? style.stroke : undefined;
+  const stroke = customStroke ?? (highlighted ? (theme.highlightEdge ?? theme.edge) : theme.edge);
+  const width =
+    typeof style.strokeWidth === "number" || typeof style.strokeWidth === "string"
+      ? style.strokeWidth
+      : highlighted
+        ? 2.5
+        : 1.5;
+  const dash =
+    edge.type === "dashed"
+      ? "6 5"
+      : typeof style.strokeDasharray === "string"
+        ? style.strokeDasharray
+        : undefined;
+  const opacity =
+    typeof style.opacity === "number" || typeof style.opacity === "string" ? style.opacity : undefined;
+  return { stroke, width, dash, opacity };
+}
+
 export const GraphCanvas = memo(function GraphCanvas({
   graph,
   selection,
@@ -59,6 +91,8 @@ export const GraphCanvas = memo(function GraphCanvas({
   gridSize,
   gridId,
   readOnly,
+  interactive,
+  selectedEdgeId,
   nodeRenderers,
   onNodeClick,
 }: {
@@ -69,6 +103,8 @@ export const GraphCanvas = memo(function GraphCanvas({
   gridSize: number;
   gridId: string;
   readOnly: boolean;
+  interactive: boolean;
+  selectedEdgeId: string | null;
   nodeRenderers?: Record<string, NodeRenderer>;
   onNodeClick: (id: string, event: MouseEvent) => void;
 }) {
@@ -137,26 +173,31 @@ export const GraphCanvas = memo(function GraphCanvas({
         </g>
       ))}
       {graph.edges.map((edge) => {
-        const isHighlighted = highlighted.has(edge.id);
+        const isHighlighted = highlighted.has(edge.id) || edge.id === selectedEdgeId;
         const undirected = edge.directed === false;
-        const stroke = isHighlighted ? (theme.highlightEdge ?? theme.edge) : theme.edge;
+        const look = edgePresentation(edge, isHighlighted, theme);
         const start = edge.points[0];
         const end = edge.points[edge.points.length - 1];
         const midX = start && end ? (start.x + end.x) / 2 : 0;
         const midY = start && end ? (start.y + end.y) / 2 : 0;
+        const fromHandle = endpointHandle(edge.points, "from");
+        const toHandle = endpointHandle(edge.points, "to");
+        const path = pointsToPath(edge.points);
         return (
           <g
             key={edge.id}
             data-edge-id={edge.id}
             data-directed={undirected ? "false" : "true"}
             data-highlighted={isHighlighted || undefined}
+            data-selected={edge.id === selectedEdgeId || undefined}
           >
             <path
-              d={pointsToPath(edge.points)}
+              d={path}
               fill="none"
-              stroke={stroke}
-              strokeWidth={isHighlighted ? 2.5 : 1.5}
-              strokeDasharray={edge.type === "dashed" ? "6 5" : undefined}
+              stroke={look.stroke}
+              strokeWidth={look.width}
+              strokeDasharray={look.dash}
+              opacity={look.opacity}
               markerEnd={
                 undirected
                   ? undefined
@@ -164,7 +205,33 @@ export const GraphCanvas = memo(function GraphCanvas({
                     ? "url(#jsonflow-arrow-hl)"
                     : "url(#jsonflow-arrow)"
               }
+              style={{ pointerEvents: "none" }}
             />
+            <path data-edge-hit="true" d={path} fill="none" stroke="transparent" strokeWidth={12} />
+            {interactive ? (
+              <>
+                <circle
+                  data-edge-end="from"
+                  cx={fromHandle.x}
+                  cy={fromHandle.y}
+                  r={5}
+                  fill={theme.background}
+                  stroke={look.stroke}
+                  strokeWidth={1.5}
+                  style={{ cursor: "crosshair" }}
+                />
+                <circle
+                  data-edge-end="to"
+                  cx={toHandle.x}
+                  cy={toHandle.y}
+                  r={5}
+                  fill={theme.background}
+                  stroke={look.stroke}
+                  strokeWidth={1.5}
+                  style={{ cursor: "crosshair" }}
+                />
+              </>
+            ) : null}
             {edge.label ? (
               <text
                 x={midX}
@@ -173,6 +240,7 @@ export const GraphCanvas = memo(function GraphCanvas({
                 fill={theme.text}
                 fontFamily="system-ui,sans-serif"
                 fontSize="12"
+                style={{ pointerEvents: "none" }}
               >
                 {edge.label}
               </text>
@@ -213,9 +281,40 @@ export const GraphCanvas = memo(function GraphCanvas({
                 onNodeClick={onNodeClick}
               />
             )}
+            {node.ports.map((port) => (
+              <g
+                key={port.id}
+                data-port-node={node.id}
+                data-port-id={port.id}
+                data-port-side={port.side}
+                data-port-kind={port.kind ?? ""}
+                data-port-type={port.type}
+                style={{ cursor: interactive ? "crosshair" : "default" }}
+              >
+                <circle cx={port.x} cy={port.y} r={10} fill="transparent" />
+                <circle
+                  cx={port.x}
+                  cy={port.y}
+                  r={4.5}
+                  fill={portFill(port.kind)}
+                  stroke={theme.background}
+                  strokeWidth={1.5}
+                  style={{ pointerEvents: "none" }}
+                />
+              </g>
+            ))}
           </g>
         );
       })}
+      <path
+        data-testid="jsonflow-connection-preview"
+        visibility="hidden"
+        fill="none"
+        stroke={theme.highlightEdge ?? theme.edge}
+        strokeWidth={1.75}
+        strokeDasharray="5 4"
+        style={{ pointerEvents: "none" }}
+      />
       <rect
         data-testid="jsonflow-marquee"
         visibility="hidden"

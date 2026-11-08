@@ -12,6 +12,7 @@
 - Orthogonal edge routing
 - Zoom, pan, fit view, reset view
 - Éditeur : déplacement, sélection multiple et rectangulaire, grille, snap, undo/redo, lecture seule
+- Connexions : ports, glisser-déposer, validation extensible, cycles configurables, undo/redo
 - Controlled/uncontrolled selection + edge highlighting
 - Export JSON / SVG
 - ATDD specs under `specs/features/` and docs under `docs/`
@@ -66,6 +67,7 @@ npm run dev -w @jsonflowjs/playground
 - [Graph model](docs/graph-model.md)
 - [Custom nodes](docs/custom-nodes.md)
 - [Ports and edges](docs/ports-and-edges.md)
+- [Connexions](docs/connections.md)
 - [Layout](docs/layout.md)
 - [Interactions](docs/interactions.md)
 - [Éditeur](docs/editor.md)

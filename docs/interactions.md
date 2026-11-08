@@ -27,6 +27,8 @@ editorRef.current?.resetView();
 - Le document `data` n'est jamais muté
 - Le zoom ne relance pas le layout
 
+Les ports, la création d'un lien, sa reconnexion, sa suppression et les règles de validation sont décrits dans [connections.md](connections.md).
+
 La sélection simple historique reste disponible :
 
 ```tsx

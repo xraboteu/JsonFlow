@@ -9,12 +9,24 @@ import React, {
   type MouseEvent as ReactMouseEvent,
 } from "react";
 import {
+  connectNodes,
+  disconnectNodes,
+  ensureEdgeIds,
   layoutDiagram,
   moveNodes,
+  reconnectNodes,
+  validateConnection,
+  withNodePositions,
+  type ConnectionCandidate,
+  type Diagram,
+  type DiagramEdge,
   type NodePositions,
+  type Point,
+  type ReconnectPatch,
   type RoutingMode,
 } from "@jsonflowjs/core";
 import { contentBox, zoomAt } from "./editor/coordinates.js";
+import { blankSnapshot, edgeListKey, sameEdges, sameSnapshot, type EditorSnapshot } from "./editor/edges.js";
 import {
   createHistory,
   initHistory,
@@ -23,6 +35,7 @@ import {
   undoHistory,
   type HistoryState,
 } from "./editor/history.js";
+import { connectionPreviewPoints, setConnectionPreview, setHotPort } from "./editor/preview.js";
 import { keyboardDelta } from "./editor/snap.js";
 import {
   handlePointerDown,
@@ -102,23 +115,18 @@ export function JsonFlow({
   measuredSizes,
   routing = "orthogonal",
   onKeyDown,
+  connections = true,
+  connectionPolicy,
+  connectionRules,
+  connectionDirected = true,
 }: JsonFlowProps) {
   const layoutKeyRef = useRef(0);
-  const baseLayout = useMemo(() => {
-    layoutKeyRef.current += 1;
-    return layoutDiagram(data, { measuredSizes, routing });
-  }, [data, measuredSizes, routing]);
-
   const positionsControlled = positions !== undefined;
   const [internalPositions, setInternalPositions] = useState<NodePositions>(
     defaultPositions ?? {},
   );
   const positionOverrides = positionsControlled ? positions! : internalPositions;
   const overrideKey = positionsKey(positionOverrides);
-  const graph = useMemo(
-    () => moveNodes(data, baseLayout, positionOverrides, routing),
-    [data, baseLayout, overrideKey, positionOverrides, routing],
-  );
 
   const selectionMode = selectedNodeIds !== undefined
     ? "multi"
@@ -145,12 +153,45 @@ export function JsonFlow({
   );
 
   const idsKey = data.nodes.map((node) => node.id).join("\0");
+  const edgesKey = edgeListKey(data.edges);
   const [seenIds, setSeenIds] = useState(idsKey);
-  const historyRef = useRef<HistoryState<NodePositions>>(createHistory({}));
+  const [edgeState, setEdgeState] = useState(() => ({
+    sourceKey: edgeListKey(data.edges),
+    overlay: null as DiagramEdge[] | null,
+  }));
+  const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
+  const historyRef = useRef<HistoryState<EditorSnapshot>>(createHistory(blankSnapshot()));
   if (seenIds !== idsKey) {
     setSeenIds(idsKey);
-    historyRef.current = createHistory({});
+    historyRef.current = createHistory(blankSnapshot());
+    setEdgeState({ sourceKey: edgesKey, overlay: null });
+    setSelectedEdgeId(null);
     if (!positionsControlled) setInternalPositions({});
+  } else if (edgeState.sourceKey !== edgesKey) {
+    const echoed = edgeState.overlay !== null && sameEdges(edgeState.overlay, data.edges);
+    if (!echoed) historyRef.current = createHistory(blankSnapshot());
+    setEdgeState({ sourceKey: edgesKey, overlay: null });
+  }
+
+  const displayedEdges =
+    seenIds === idsKey && edgeState.sourceKey === edgesKey
+      ? (edgeState.overlay ?? data.edges)
+      : data.edges;
+  const identifiedEdges = useMemo(() => ensureEdgeIds(displayedEdges), [displayedEdges]);
+  const editable = useMemo(
+    () => (identifiedEdges === data.edges ? data : { ...data, edges: identifiedEdges }),
+    [data, identifiedEdges],
+  );
+  const baseLayout = useMemo(() => {
+    layoutKeyRef.current += 1;
+    return layoutDiagram(editable, { measuredSizes, routing });
+  }, [editable, measuredSizes, routing]);
+  const graph = useMemo(
+    () => moveNodes(editable, baseLayout, positionOverrides, routing),
+    [editable, baseLayout, overrideKey, positionOverrides, routing],
+  );
+  if (selectedEdgeId && !identifiedEdges.some((edge) => edge.id === selectedEdgeId)) {
+    setSelectedEdgeId(null);
   }
 
   const [viewport, setViewport] = useState<ViewportState>({ scale: 1, tx: 0, ty: 0 });
@@ -158,6 +199,8 @@ export function JsonFlow({
   const bagRef = useRef<PointerBag>({ session: null, suppressClick: false });
   if (bagRef.current.session?.kind !== "pan") viewportStateRef.current = viewport;
 
+  const displayedEdgesRef = useRef<DiagramEdge[]>(identifiedEdges);
+  displayedEdgesRef.current = identifiedEdges;
   const graphRef = useRef(graph);
   const dataRef = useRef(data);
   const selectionRef = useRef<readonly string[]>(selection);
@@ -208,7 +251,7 @@ export function JsonFlow({
   }, []);
 
   const emitHistory = useCallback(
-    (history: HistoryState<NodePositions>) => {
+    (history: HistoryState<EditorSnapshot>) => {
       emit({
         type: "historychange",
         canUndo: history.past.length > 0,
@@ -231,12 +274,19 @@ export function JsonFlow({
     [emit, selectedNodeId, selectedNodeIds],
   );
 
+  const diagramWith = useCallback((edges: readonly DiagramEdge[], at: NodePositions): Diagram => {
+    return withNodePositions({ ...dataRef.current, edges: [...edges] }, at);
+  }, []);
+
   const commitPositions = useCallback(
     (next: NodePositions, movedIds: readonly string[], reason: PositionEditReason) => {
       if (readOnlyRef.current) return;
+      const currentEdges = displayedEdgesRef.current;
       let history = historyRef.current;
-      if (!history.initialized) history = initHistory(snapshotPositions(graphRef.current));
-      const pushed = pushHistory(history, next, positionsEqual);
+      if (!history.initialized) {
+        history = initHistory({ positions: snapshotPositions(graphRef.current), edges: currentEdges });
+      }
+      const pushed = pushHistory(history, { positions: next, edges: currentEdges }, sameSnapshot);
       if (pushed === history) return;
       historyRef.current = pushed;
       if (!positionsControlledRef.current) setInternalPositions(next);
@@ -249,22 +299,36 @@ export function JsonFlow({
 
   const restoreHistory = useCallback(
     (reason: "undo" | "redo") => {
-    if (readOnlyRef.current) return;
-    const nextHistory = reason === "undo" ? undoHistory(historyRef.current) : redoHistory(historyRef.current);
-    if (nextHistory === historyRef.current) return;
-    historyRef.current = nextHistory;
-      if (!positionsControlledRef.current) setInternalPositions(nextHistory.present);
-      const movedIds = Object.keys(nextHistory.present);
-      onPositionsChangeRef.current?.(nextHistory.present, { reason, movedIds });
-      emit({
-        type: "positionscommit",
-        positions: nextHistory.present,
-        movedIds,
-        reason,
-      });
+      if (readOnlyRef.current) return;
+      const previous = historyRef.current;
+      const nextHistory = reason === "undo" ? undoHistory(previous) : redoHistory(previous);
+      if (nextHistory === previous) return;
+      historyRef.current = nextHistory;
+      const positionsChanged = !positionsEqual(previous.present.positions, nextHistory.present.positions);
+      const edgesChanged = !sameEdges(previous.present.edges, nextHistory.present.edges);
+      if (!positionsControlledRef.current) setInternalPositions(nextHistory.present.positions);
+      if (edgesChanged) {
+        setEdgeState((state) => ({ sourceKey: state.sourceKey, overlay: [...nextHistory.present.edges] }));
+        emit({
+          type: "graphchange",
+          reason,
+          edges: nextHistory.present.edges,
+          diagram: diagramWith(nextHistory.present.edges, nextHistory.present.positions),
+        });
+      }
+      if (positionsChanged) {
+        const movedIds = Object.keys(nextHistory.present.positions);
+        onPositionsChangeRef.current?.(nextHistory.present.positions, { reason, movedIds });
+        emit({
+          type: "positionscommit",
+          positions: nextHistory.present.positions,
+          movedIds,
+          reason,
+        });
+      }
       emitHistory(nextHistory);
     },
-    [emit, emitHistory],
+    [diagramWith, emit, emitHistory],
   );
 
   const commitViewport = useCallback(
@@ -332,6 +396,123 @@ export function JsonFlow({
     [commitPositions],
   );
 
+  const connectionPolicyRef = useRef(connectionPolicy);
+  const connectionRulesRef = useRef(connectionRules);
+  const connectionDirectedRef = useRef(connectionDirected);
+  const connectionsRef = useRef(connections);
+  connectionPolicyRef.current = connectionPolicy;
+  connectionRulesRef.current = connectionRules;
+  connectionDirectedRef.current = connectionDirected;
+  connectionsRef.current = connections;
+
+  const editingEnabled = () => connectionsRef.current && !readOnlyRef.current;
+  const currentDiagram = (): Diagram => {
+    const edges = displayedEdgesRef.current;
+    return edges === dataRef.current.edges ? dataRef.current : { ...dataRef.current, edges };
+  };
+  const validationOptions = () => ({
+    policy: connectionPolicyRef.current,
+    rules: connectionRulesRef.current,
+  });
+
+  const applyGraphEdit = (
+    nextEdges: DiagramEdge[],
+    reason: "create" | "delete" | "reconnect",
+    notify: (edges: DiagramEdge[]) => void,
+  ): boolean => {
+    if (!editingEnabled()) return false;
+    const positions = snapshotPositions(graphRef.current);
+    const currentEdges = displayedEdgesRef.current;
+    let history = historyRef.current;
+    if (!history.initialized) history = initHistory({ positions, edges: currentEdges });
+    const pushed = pushHistory(history, { positions, edges: nextEdges }, sameSnapshot);
+    if (pushed === history) return false;
+    historyRef.current = pushed;
+    setEdgeState((state) => ({ sourceKey: state.sourceKey, overlay: nextEdges }));
+    notify(nextEdges);
+    emit({
+      type: "graphchange",
+      reason,
+      edges: nextEdges,
+      diagram: diagramWith(nextEdges, positions),
+    });
+    emitHistory(pushed);
+    return true;
+  };
+
+  const connectCommand = (candidate: ConnectionCandidate): boolean => {
+    if (!editingEnabled()) return false;
+    const draft =
+      candidate.directed === undefined && !connectionDirectedRef.current
+        ? { ...candidate, directed: false as const }
+        : candidate;
+    const result = connectNodes(currentDiagram(), draft, validationOptions());
+    if (!result.ok) {
+      emit({ type: "connectionreject", draft, issues: result.issues });
+      return false;
+    }
+    const applied = applyGraphEdit(result.diagram.edges, "create", (edges) => {
+      emit({ type: "edgecreate", edge: result.edge, edges });
+    });
+    if (applied && result.edge.id) setSelectedEdgeId(result.edge.id);
+    return applied;
+  };
+
+  const disconnectCommand = (edgeId: string): boolean => {
+    if (!editingEnabled()) return false;
+    const result = disconnectNodes(currentDiagram(), edgeId);
+    if (!result.ok) return false;
+    const applied = applyGraphEdit(result.diagram.edges, "delete", (edges) => {
+      emit({ type: "edgedelete", edgeId, edge: result.edge, edges });
+    });
+    if (applied) setSelectedEdgeId((current) => (current === edgeId ? null : current));
+    return applied;
+  };
+
+  const reconnectCommand = (edgeId: string, patch: ReconnectPatch, endpoint?: "from" | "to"): boolean => {
+    if (!editingEnabled()) return false;
+    const result = reconnectNodes(currentDiagram(), edgeId, patch, { ...validationOptions(), endpoint });
+    if (!result.ok) {
+      const current = displayedEdgesRef.current.find((edge) => edge.id === edgeId);
+      emit({
+        type: "connectionreject",
+        endpoint,
+        draft: {
+          id: edgeId,
+          from: patch.from ?? current?.from ?? "",
+          to: patch.to ?? current?.to ?? "",
+          fromPort: patch.fromPort ?? current?.fromPort,
+          toPort: patch.toPort ?? current?.toPort,
+          directed: current?.directed,
+        },
+        issues: result.issues,
+      });
+      return false;
+    }
+    if (result.unchanged) return true;
+    return applyGraphEdit(result.diagram.edges, "reconnect", (edges) => {
+      emit({
+        type: "edgereconnect",
+        edgeId,
+        previous: result.previous,
+        edge: result.edge,
+        endpoint: result.endpoint,
+        edges,
+      });
+    });
+  };
+
+  const commandsRef = useRef({
+    connect: connectCommand,
+    disconnect: disconnectCommand,
+    reconnect: reconnectCommand,
+  });
+  commandsRef.current = {
+    connect: connectCommand,
+    disconnect: disconnectCommand,
+    reconnect: reconnectCommand,
+  };
+
   const api = useMemo<EditorApi>(
     () => ({
       zoomIn: () => zoomBy(1 + zoomStepRef.current, "api"),
@@ -374,6 +555,10 @@ export function JsonFlow({
       getSelection: () => selectionRef.current,
       selectAll: () => commitSelection(graphRef.current.nodes.map((node) => node.id)),
       nudge,
+      getEdges: () => displayedEdgesRef.current,
+      connect: (edge) => commandsRef.current.connect(edge),
+      disconnect: (edgeId) => commandsRef.current.disconnect(edgeId),
+      reconnect: (edgeId, patch) => commandsRef.current.reconnect(edgeId, patch),
     }),
     [commitSelection, commitViewport, nudge, restoreHistory, zoomBy],
   );
@@ -413,12 +598,27 @@ export function JsonFlow({
     };
   }, []);
 
+  const showConnectionPreview = (from: Point, to: Point, valid: boolean | null, hot: { nodeId: string; portId: string } | null) => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    setConnectionPreview(svg, connectionPreviewPoints(from, to, routingRef.current), valid);
+    setHotPort(svg, hot?.nodeId ?? null, hot?.portId ?? null);
+  };
+  const hideConnectionPreview = () => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    setConnectionPreview(svg, null, null);
+    setHotPort(svg, null, null);
+  };
+
   runtimeRef.current = {
     readOnly,
+    connectionsEnabled: connections && !readOnly,
+    directedConnections: connectionDirected,
     snapToGrid,
     gridSize: safeGrid,
     routing,
-    data,
+    data: editable,
     graph,
     selection,
     getViewport: () => viewportStateRef.current,
@@ -428,6 +628,34 @@ export function JsonFlow({
     commitSelection,
     commitViewport: (next) => commitViewport(next, "pan"),
     previewViewport,
+    portPoint: (nodeId, portId) => {
+      const node = graphRef.current.nodes.find((item) => item.id === nodeId);
+      const port = node?.ports.find((item) => item.id === portId);
+      return port ? { x: port.x, y: port.y } : null;
+    },
+    edgeEnd: (edgeId, end) => {
+      const edge = graphRef.current.edges.find((item) => item.id === edgeId);
+      if (!edge?.points.length) return null;
+      const point = end === "from" ? edge.points[0] : edge.points[edge.points.length - 1];
+      return {
+        nodeId: end === "from" ? edge.from : edge.to,
+        portId: end === "from" ? edge.fromPort : edge.toPort,
+        point,
+        directed: edge.directed,
+      };
+    },
+    draftIsValid: (draft, ignoreEdgeId) =>
+      validateConnection(currentDiagram(), draft, { ...validationOptions(), ignoreEdgeId }).ok,
+    commitConnect: (draft) => {
+      commandsRef.current.connect(draft);
+    },
+    commitReconnect: (edgeId, endpoint, nodeId, portId) => {
+      const patch = endpoint === "from" ? { from: nodeId, fromPort: portId } : { to: nodeId, toPort: portId };
+      commandsRef.current.reconnect(edgeId, patch, endpoint);
+    },
+    selectEdge: (edgeId) => setSelectedEdgeId(edgeId),
+    showConnectionPreview,
+    hideConnectionPreview,
   };
 
   const onCanvasNodeClick = useCallback(
@@ -451,6 +679,12 @@ export function JsonFlow({
     const key = event.key;
     if (key === "Escape") {
       commitSelection([]);
+      setSelectedEdgeId(null);
+      return;
+    }
+    if ((key === "Delete" || key === "Backspace") && selectedEdgeId) {
+      event.preventDefault();
+      commandsRef.current.disconnect(selectedEdgeId);
       return;
     }
     if (key === "+" || key === "=") {
@@ -527,8 +761,12 @@ export function JsonFlow({
         }
         const target = event.target;
         if (target instanceof Element && target.closest("[data-node-id]")) return;
+        if (target instanceof Element && (target.closest("[data-edge-id]") || target.closest("[data-port-id]"))) {
+          return;
+        }
         if (event.shiftKey) return;
         commitSelection([]);
+        setSelectedEdgeId(null);
       }}
     >
       <svg
@@ -544,6 +782,7 @@ export function JsonFlow({
         data-ty={liveViewport.ty}
         data-selected={primaryId(selection) ?? ""}
         data-selected-ids={selection.join(",")}
+        data-selected-edge={selectedEdgeId ?? ""}
         onKeyDown={handleKeyDown}
         style={{ outline: "none", display: "block", width: "100%", height: "100%" }}
       >
@@ -583,6 +822,8 @@ export function JsonFlow({
             gridSize={safeGrid}
             gridId={gridId}
             readOnly={readOnly}
+            interactive={connections && !readOnly}
+            selectedEdgeId={selectedEdgeId}
             nodeRenderers={nodeRenderers}
             onNodeClick={onCanvasNodeClick}
           />

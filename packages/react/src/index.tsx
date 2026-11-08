@@ -18,8 +18,28 @@ export type {
   EdgeRenderState,
 } from "./types.js";
 export { serializeSvgElement, exportSvgFromContainer } from "./exportSvg.js";
-export { exportDiagramJson, moveNodes, normalizeDiagram, parseDiagram, withNodePositions } from "@jsonflowjs/core";
-export type { NodePositions } from "@jsonflowjs/core";
+export {
+  connectNodes,
+  disconnectNodes,
+  ensureEdgeIds,
+  exportDiagramJson,
+  moveNodes,
+  normalizeDiagram,
+  parseDiagram,
+  reconnectNodes,
+  validateConnection,
+  withNodePositions,
+} from "@jsonflowjs/core";
+export type {
+  ConnectionCandidate,
+  ConnectionIssue,
+  ConnectionPolicy,
+  ConnectionRule,
+  ConnectionRuleContext,
+  ConnectionValidation,
+  NodePositions,
+  ReconnectPatch,
+} from "@jsonflowjs/core";
 export type {
   Diagram,
   DiagramNode,

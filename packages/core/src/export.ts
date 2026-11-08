@@ -67,7 +67,30 @@ function normalizePort(port: DiagramPort): DiagramPort {
   const out: DiagramPort = { id: port.id, side: port.side };
   if (port.position !== undefined) out.position = port.position;
   if (port.kind !== undefined) out.kind = port.kind;
+  if (port.type !== undefined) out.type = port.type;
   return out;
+}
+
+/** Assigns `e{index}` ids to edges that lack one, without colliding with explicit ids. */
+export function ensureEdgeIds(edges: readonly DiagramEdge[]): DiagramEdge[] {
+  if (edges.every((edge) => typeof edge.id === "string" && edge.id.length > 0)) {
+    return edges as DiagramEdge[];
+  }
+  const used = new Set<string>();
+  for (const edge of edges) {
+    if (typeof edge.id === "string" && edge.id.length > 0) used.add(edge.id);
+  }
+  return edges.map((edge, index) => {
+    if (typeof edge.id === "string" && edge.id.length > 0) return edge;
+    let id = `e${index}`;
+    let suffix = 1;
+    while (used.has(id)) {
+      id = `e${index}_${suffix}`;
+      suffix += 1;
+    }
+    used.add(id);
+    return { ...edge, id };
+  });
 }
 
 function assignEdgeIds(edges: DiagramEdge[]): DiagramEdge[] {

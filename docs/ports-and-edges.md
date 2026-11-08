@@ -37,6 +37,8 @@ Une arête orientée (`directed` absent ou `true`) peut partir d’un port `outp
 
 Un `fromPort` / `toPort` inconnu fait échouer `validateDiagram` (`JsonFlowValidationError`).
 
+`type` est un nom optionnel sur le port. Core ne l'interprète pas. La création interactive, la politique (`allowCycles`, doublons, types) et les règles de l'hôte sont décrites dans [connections.md](connections.md).
+
 ## Routage (P1)
 
 Mode par défaut : `orthogonal` (segments H/V). Alternative : `routing: "straight"`.

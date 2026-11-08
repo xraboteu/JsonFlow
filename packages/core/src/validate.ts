@@ -256,6 +256,9 @@ function collectNode(
             ),
           );
         }
+        if (p.type !== undefined && (typeof p.type !== "string" || p.type.length === 0)) {
+          issues.push(at(`nodes[${i}].ports[${pi}].type must be a non-empty string`));
+        }
       }
     }
   }

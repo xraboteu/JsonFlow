@@ -37,10 +37,13 @@ interface DiagramPort {
   side: "top" | "right" | "bottom" | "left";
   position?: number; // [0, 1]
   kind?: "input" | "output" | "bidirectional";
+  type?: string;
 }
 ```
 
 Sans `kind`, le port est seulement un point d’ancrage. Avec `kind`, une arête orientée doit partir d’un port `output` ou `bidirectional` et arriver sur un port `input` ou `bidirectional`.
+
+`type`, s’il est présent, est une chaîne non vide. Core ne la compare pas. `validateConnection` peut l'exiger via `requireMatchingPortTypes`, et une `connectionRule` peut la lire. Voir [connections.md](connections.md).
 
 ## Connexions
 

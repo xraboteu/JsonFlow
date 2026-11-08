@@ -29,6 +29,11 @@ export interface DiagramPort {
    * Directed edges may leave an output or bidirectional port and enter an input or bidirectional port.
    */
   kind?: PortKind;
+  /**
+   * Optional type name. Core never interprets it.
+   * A connection policy or a host rule may compare the two ends.
+   */
+  type?: string;
 }
 
 export interface DiagramNode {
